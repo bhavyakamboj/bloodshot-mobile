@@ -1,0 +1,60 @@
+name: Studio emulator test
+
+# Runs the M0 test app in Google's Android emulator before it goes on a real device.
+# On its own it tests the newest app built by studio-m0.yml.
+on:
+  push:
+    branches: ["001-android-film-studio"]
+    paths: ["verification/studio/m0/emulator-test.sh", ".github/workflows/studio-emulator.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: studio-emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 31, mode: quick }
+          - { api: 34, mode: quick }
+          - { api: 36, mode: quick }
+          - { api: 36, mode: long }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the newest test app
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          id="$(gh run list -R "$GITHUB_REPOSITORY" -w studio-m0.yml -b "$GITHUB_REF_NAME" -s success -L 1 --json databaseId -q '.[0].databaseId')"
+          echo "app from run $id"; gh run download "$id" -R "$GITHUB_REPOSITORY" -n bloodshot-m0-test -D app
+      - name: Start the emulator
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          S="$ANDROID_HOME/cmdline-tools/latest/bin"; IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
+          (yes || true) | "$S/sdkmanager" --install emulator platform-tools "$IMG" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo no | "$S/avdmanager" create avd -n m0 -k "$IMG" -d pixel_6 --force
+          mkdir -p out
+          nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+            -gpu swiftshader_indirect -memory 6144 -cores 4 -partition-size 8192 > out/emulator.log 2>&1 &
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 420 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -30 out/emulator.log; exit 1; }
+          adb shell input keyevent 82; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
+      - name: Test the app
+        run: bash verification/studio/m0/emulator-test.sh app/bloodshot-m0-test.apk out ${{ matrix.mode }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-api${{ matrix.api }}-${{ matrix.mode }}
+          path: out
+          retention-days: 14

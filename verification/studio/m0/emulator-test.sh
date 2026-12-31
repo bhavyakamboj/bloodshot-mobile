@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Drives the M0 test app in a running emulator the way a person would, and collects the evidence.
+# usage: emulator-test.sh <apk> <output-dir> [quick|long]
+# An emulator proves the app installs, runs and behaves. It says nothing about phone GPUs, hardware
+# encoders, heat or speed.
+set -uo pipefail
+APK="$1"; OUT="$2"; MODE="${3:-quick}"; PKG=studio.bloodshot.m0; mkdir -p "$OUT"
+fail=0; say() { echo "[$(date -u +%T)] $*"; }
+bad() { say "FAIL: $*"; echo "FAIL $*" >> "$OUT/checks.txt"; fail=1; }
+good() { say "ok: $*"; echo "ok $*" >> "$OUT/checks.txt"; }
+shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+report() { adb exec-out run-as $PKG cat files/report.json 2>/dev/null; }
+busy() { adb shell dumpsys activity services $PKG | grep -q 'ServiceRecord.*TestService'; }
+
+tap() { # tap the button whose text starts with $1
+  local xy i
+  for i in 1 2 3 4 5; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "$OUT/ui.xml"
+    xy="$(python3 -I - "$OUT/ui.xml" "$1" <<'PY'
+import re,sys,xml.etree.ElementTree as E
+try: r=E.parse(sys.argv[1]).getroot()
+except Exception: sys.exit()
+for n in r.iter('node'):
+    if n.get('text','').startswith(sys.argv[2]) and n.get('enabled')=='true':
+        a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds'))); print((a+c)//2,(b+d)//2); break
+PY
+)"
+    [ -n "$xy" ] && { adb shell input tap $xy; return 0; }
+    sleep 3
+  done
+  return 1
+}
+wait_done() { # wait up to $1 seconds for the test service to finish
+  local end=$((SECONDS+$1)); sleep 5
+  while busy; do [ $SECONDS -lt $end ] || return 1; sleep 5; done
+}
+
+adb shell getprop ro.build.version.release > "$OUT/device.txt"
+adb shell getprop | grep -E 'abilist|native.bridge|hardware.vulkan|hardware.egl|ro.product.model' >> "$OUT/device.txt"; cat "$OUT/device.txt"
+adb logcat -c
+adb install -r -g "$APK" > "$OUT/install.txt" 2>&1 && good install || { cat "$OUT/install.txt"; bad install; exit 1; }
+adb shell am start -W -n $PKG/.MainActivity > "$OUT/start.txt"; sleep 5; shot 1-opened
+adb shell pidof $PKG >/dev/null && good "app opens" || bad "app opens"
+
+if [ "$MODE" = long ]; then
+  tap "2. 20-minute" && good "long test button" || bad "long test button"
+  sleep 3; busy && good "long test starts" || bad "long test starts"
+  adb shell input keyevent KEYCODE_SLEEP
+  wait_done 1800 && good "long test finishes" || bad "long test finishes within 30 minutes"
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 2; SECTION=long
+else
+  tap "1. Quick" && good "quick test button" || bad "quick test button"
+  wait_done 1500 && good "quick test finishes" || bad "quick test finishes within 25 minutes"
+  sleep 2; shot 2-after-quick
+  tap "Save test videos" && sleep 6
+  n="$(adb shell ls /sdcard/Movies/BloodshotTest 2>/dev/null | grep -c mp4)"; [ "$n" -ge 6 ] && good "$n videos saved to gallery" || bad "videos saved to gallery ($n)"
+  tap "Share report" && sleep 3 && shot 3-share
+  adb shell dumpsys activity activities | grep -qiE 'chooser|resolver' && good "share menu opens" || bad "share menu opens"
+  adb shell input keyevent KEYCODE_BACK; sleep 2
+  tap "3. Send film" && sleep 6 && shot 4-send
+  adb shell dumpsys activity activities | grep -qiE 'chooser|resolver' && good "send film opens share menu" || bad "send film opens share menu"
+  adb shell input keyevent KEYCODE_BACK; sleep 2; SECTION=quick
+fi
+shot 5-end; report > "$OUT/report.json"
+adb pull /sdcard/Movies/BloodshotTest "$OUT/videos" >/dev/null 2>&1
+adb logcat -d -b crash > "$OUT/crash.txt"; adb logcat -d > "$OUT/logcat.txt"
+grep -q "$PKG" "$OUT/crash.txt" && bad "no crashes" || good "no crashes"
+echo "== report"
+python3 -I - "$OUT/report.json" "$SECTION" <<'PY' || fail=1
+import json,sys
+try: r=json.load(open(sys.argv[1]))
+except Exception as x: print('FAIL no readable report:',x); sys.exit(1)
+print({k:r.get(k) for k in('device','soc','android','api','cpus','app')})
+rows=r.get(sys.argv[2],[]); bad=0
+for o in rows:
+    bad+=not o['ok']; print('PASS' if o['ok'] else 'FAIL',o['name'],{k:v for k,v in o.items() if k not in('name','ok') and v not in('',None)})
+print(len(rows),'checks,',bad,'failed'); sys.exit(1 if bad or not rows else 0)
+PY
+exit $fail
