@@ -1,18 +1,40 @@
 # M0 feasibility report (T015)
 
-**Draft, 31 December 2026. No go or no-go yet:** nothing has run on the Galaxy S24 FE or the
-OnePlus Pad 3, and three of the five tests can only be answered there.
+**Draft, 31 December 2026. No go or no-go yet.** The quick test has run on the Galaxy S24 FE. Still
+missing: the 20-minute test, everything on the OnePlus Pad 3, and the assistant apps (S5).
 
 "Test system" below means Google's Android 16 system files running on an ARM server with software
 graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 
 | Test | Question | So far | Still needed |
 |---|---|---|---|
-| S1 | Does the timeline tool build and run from an ordinary app? | Builds without Termux. On the test system it draws all three sample films ([run](https://github.com/bhavyakamboj/bloodshot-mobile/actions/runs/52932712337)). As an ordinary app in an Android 16 emulator it draws the first film correctly | Both devices |
-| S2 | Which drawing uses the GPU, and is it correct and faster? | No result | Both devices |
-| S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | On the test system all three films draw inside one process, with the same match to the references. As an app in an Android 16 emulator it also rendered the first film this way, all 96 frames. The 20-minute test has not run | Both devices |
-| S4 | Do separately encoded segments join cleanly? | No result | Both devices: it needs their hardware encoders |
+| S1 | Does the timeline tool build and run from an ordinary app? | Yes on the Galaxy S24 FE: all three sample films draw. Two stills pass the app's check; the third differs only by rounding, see below | OnePlus Pad 3 |
+| S2 | Which drawing uses the GPU, and is it correct and faster? | On the Galaxy, all films rendered completely at 1080p, 22 to 43 fps with the hardware encoder. Not yet compared with drawing without the GPU | OnePlus Pad 3, and the comparison |
+| S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | On the Galaxy, all three films render inside the app, 20 to 47 fps | The 20-minute test on both devices |
+| S4 | Do separately encoded segments join cleanly? | Yes on the Galaxy, H.264 and HEVC: 96 of 96 frames, no dip in quality at the join, sound and picture both 4.000 s | OnePlus Pad 3 |
 | S5 | Do Claude, ChatGPT and Gemini accept our film packets? | No result | 10 tries per app, by hand |
+
+## Galaxy S24 FE, quick test
+
+SM-S721B, Exynos s5e9945, Xclipse 940, Android 17, app `m0-55b833a`. Reported by the app, 96 frames
+at 1920x1080 per film. Times include starting the engine.
+
+| Film | ProRes | Hardware H.264 | Hardware H.264, inside the app |
+|---|---|---|---|
+| Type and shapes | 22.3 fps | 43.0 fps | 47.4 fps |
+| Video with caption | 14.0 fps | 22.3 fps | 21.6 fps |
+| Particles with music | 17.3 fps | 21.6 fps | 19.8 fps |
+
+- A still took 1.0 to 1.2 s (target SC-004: 3 s).
+- Target SC-005 is 10 s of film within 60 s, which needs 4 fps. These short films ran at 5 times that
+  or more. Longer films and a warm phone are not measured yet.
+- Target SC-006, twice as fast as drawing without the GPU, is not measured.
+
+**The caption film's still is marked as failed, but the check is at fault.** The app asks for 0.98 SSIM
+and got 0.949. Our FFmpeg on ARM and FFmpeg on a PC turn the same video frame into colours that differ
+by at most 2 steps of 255. That alone, with no drawing at all, gives 0.949 on this test pattern, because
+SSIM overreacts to tiny differences in flat colour. The app should ask for 40 dB PSNR, as the test
+system does; there this still has 51.6 dB. The phone's own picture was not inspected.
 
 ## Drawing on the test system
 
@@ -36,10 +58,8 @@ was not checked.
 
 ## Known gaps
 
-- In the emulator, the caption film's still scored 0.946 against its reference, where 0.98 is the pass
-  mark. The cause is not known yet.
-- The other two films had not finished in the emulator when this was written. It draws without a GPU.
-- Hardware encoding (`patches/0004-mediacodec.patch`) is tested only as far as the FFmpeg command.
+- The app's still check uses SSIM and must change to PSNR (see the Galaxy section).
+- Hardware encoding (`patches/0004-mediacodec.patch`) has run on one phone. Android's emulators can't do it.
 - FFmpeg has no software H.264 encoder without GPL parts, so ProRes stands in where hardware encoding
   isn't available.
 - FFmpeg always runs as a separate program, also when the engine draws inside the app.
