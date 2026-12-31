@@ -16,9 +16,20 @@ fail() { echo "RESULT: FAIL at $1 - $2"; echo "Paste this whole output back."; e
 echo "== 1. Mac and Xcode checks"
 [ "$(uname -s)" = "Darwin" ] || fail "platform" "not macOS"
 [ "$(uname -m)" = "arm64" ] || echo "note: not arm64 ($(uname -m)); the Blood release is arm64 only"
-xcode_path="$(xcode-select -p 2>/dev/null)" || fail "xcode" "xcode-select has no developer dir (install Xcode, then run: sudo xcode-select -s /Applications/Xcode.app)"
-echo "developer dir: $xcode_path"
-xcodebuild -version 2>/dev/null || fail "xcode" "xcodebuild failed; open Xcode once to finish setup"
+xcode_path="$(xcode-select -p 2>/dev/null)" || xcode_path=""
+echo "developer dir: ${xcode_path:-none}"
+XCODE_APP=""
+for app in /Applications/Xcode*.app; do [ -d "$app" ] && XCODE_APP="$app" && break; done
+case "$xcode_path" in
+  */Xcode*.app/Contents/Developer) ;;
+  *)
+    if [ -n "$XCODE_APP" ]; then
+      fail "xcode" "Xcode is installed at $XCODE_APP but not selected. Run: sudo xcode-select -s \"$XCODE_APP/Contents/Developer\" then rerun this script"
+    else
+      fail "xcode" "full Xcode is not installed (only Command Line Tools are). Install Xcode from the App Store, open it once, then run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"
+    fi ;;
+esac
+xcodebuild -version 2>/dev/null || fail "xcode" "xcodebuild failed; open Xcode once and accept the license (sudo xcodebuild -license accept)"
 SIM_SDK="$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null)" || fail "sdk" "iOS simulator SDK missing (install the iOS platform in Xcode Settings > Platforms)"
 DEV_SDK="$(xcrun --sdk iphoneos --show-sdk-path 2>/dev/null)" || fail "sdk" "iPhoneOS SDK missing (install the iOS platform in Xcode Settings > Platforms)"
 echo "simulator SDK: $SIM_SDK"
