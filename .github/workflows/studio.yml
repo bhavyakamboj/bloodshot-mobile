@@ -109,6 +109,8 @@ jobs:
           path: ~/.android/debug.keystore
           key: test-signing-key-1
       - name: Build the studio and the M0 test app
+        env:
+          ANDROID_USER_HOME: /home/runner/.android  # the runner's own default is elsewhere, so the key above was never found
         run: |
           engine/test/app-files.sh bundle
           (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
@@ -120,6 +122,8 @@ jobs:
           for a in dist/bloodshot-studio.apk dist-m0/bloodshot-m0-test.apk; do
             got="$(unzip -l $a | grep -c 'lib/arm64-v8a/.*\.so')"; echo "$a libraries: $got of at least $want"; [ "$got" -ge "$want" ]
           done
+          test -f ~/.android/debug.keystore  # or it can't be kept for the next build
+          keytool -list -keystore ~/.android/debug.keystore -storepass android | grep -i fingerprint
           (ls -l dist*; sha256sum dist*/*.apk) | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
