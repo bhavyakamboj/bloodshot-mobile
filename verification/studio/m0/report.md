@@ -1,7 +1,7 @@
 # M0 feasibility report (T015)
 
-**31 December 2026. Provisional recommendation: go, for the Galaxy S24 FE.** The final one waits for the
-assistant app tests (S5). The owner decides; nothing after T015 starts without that.
+**31 December 2026. Recommendation: go, for the Galaxy S24 FE only.** The owner decides; nothing after
+T015 starts without that.
 
 Why go: on the Galaxy the engine runs inside an ordinary app without Termux, draws all three sample films
 correctly, uses the hardware encoder, joins segments cleanly, and rendered for 20 minutes with the screen
@@ -11,8 +11,10 @@ Conditions:
 
 1. **OnePlus Pad 3: untested, because it isn't available.** It has a Qualcomm GPU, and the Galaxy has
    Samsung's. Results on one say little about the other. Run the quick test there before promising support.
-2. **S5 is still open.** If the assistant apps do badly, the plan's fallback is the clipboard and smaller
-   packets. That changes the no-key route, not the engine.
+2. **Assistant apps: barely tested.** One hand-off was tried, with Claude, and it worked. ChatGPT and Gemini
+   are untested, and the plan's bar of 8 out of 10 per app was not checked. The owner accepted the results as
+   they are. Test all three before relying on the no-key route. The plan's fallback is the clipboard and
+   smaller packets, which changes that route, not the engine.
 3. **Reword SC-006.** It compares with a software render, which this engine doesn't have.
 
 "Test system" below means Google's Android 16 system files running on an ARM server with software
@@ -24,7 +26,7 @@ graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 | S2 | Which drawing uses the GPU, and is it correct and faster? | On the Galaxy, all films rendered completely at 1080p, 22 to 43 fps with the hardware encoder. All their drawing needs Vulkan: the engine's two other modes (`linear`, `ffmpeg`) refuse all three films, so there is no slower path to compare with | OnePlus Pad 3 |
 | S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | Yes on the Galaxy: 170 films in 20.1 minutes, none failed | OnePlus Pad 3 |
 | S4 | Do separately encoded segments join cleanly? | Yes on the Galaxy, H.264 and HEVC: 96 of 96 frames, no dip in quality at the join, sound and picture both 4.000 s | OnePlus Pad 3 |
-| S5 | Do Claude, ChatGPT and Gemini accept our film packets? | 1 of 1 so far: Claude's reply was accepted and drawn, with the title changed. It was shared into a project chat, not a new chat | 2 more for Claude in a new chat, 3 each for ChatGPT and Gemini, by hand. The plan asked for 10 per app |
+| S5 | Do Claude, ChatGPT and Gemini accept our film packets? | Not settled. Claude: 1 of 1. The picture and the text arrived, and the reply was accepted and drawn with the title changed. It was shared into a project chat, not a new one. ChatGPT and Gemini: not tried | 10 tries per app, before the no-key route is built |
 
 ## Galaxy S24 FE, quick test
 
