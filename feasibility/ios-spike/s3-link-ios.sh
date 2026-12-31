@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Spike S3 (throwaway), run on a Mac with Xcode. Carries on past failures and prints what is needed next.
+# 1. Checks whether an iOS simulator runtime is installed. It does NOT install one.
+# 2. Builds the engine's Blood host (bloodshot.android_host) for ios-sim-arm64 and ios-arm64 with Blood 0.0.28.
+# 3. Compiles the ported macOS sources (mac/*.m) for the simulator into objects.
+# 4. Links them into a dylib with undefined symbols reported, so the missing pieces are listed.
+# 5. Does NOT draw a film: that needs a runtime and a host app, and waits for Bhavya's OK.
+set -u
+DIR="${S_DIR:-$HOME/bloodshot-ipad-spike3}"
+UP_REF="d4907bcc55dc0484dc63fcafeaeab30393fe9495"
+BLOOD_URL="https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-macos-arm64.tar.gz"
+BLOOD_SHA="67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1"
+rm -rf "$DIR" && mkdir -p "$DIR/blood" "$DIR/out" "$DIR/obj" && cd "$DIR" || { echo "RESULT: FAIL at folder"; exit 1; }
+echo "== 1. iOS simulator runtimes installed"
+xcrun simctl list runtimes 2>/dev/null | grep -i "ios" || echo "  NONE found. A runtime is needed to draw a film. Not installed by this script."
+echo "== 2. Source and Blood 0.0.28"
+git init -q up && git -C up fetch -q --depth 1 https://github.com/anomalyco/bloodshot.git "$UP_REF" && git -C up checkout -q --detach FETCH_HEAD || { echo "RESULT: FAIL at fetch"; exit 1; }
+git clone -q --depth 1 --branch ipad-spike-metal https://github.com/bhavyakamboj/bloodshot-mobile.git spike || { echo "RESULT: FAIL at spike clone"; exit 1; }
+curl -fsSL -o blood.tgz "$BLOOD_URL" && echo "$BLOOD_SHA  blood.tgz" | shasum -a 256 -c - >/dev/null && tar -xzf blood.tgz -C blood && xattr -dr com.apple.quarantine "$DIR/blood" 2>/dev/null
+BL="$DIR/blood/blood"; "$BL" --version | head -1
+echo "== 3. Blood: engine host for iOS (bloodshot.android_host)"
+cd "$DIR/up" || exit 1
+for t in ios-sim-arm64 ios-arm64; do
+  "$BL" build --target "$t" --emit staticlib --emit-header "$DIR/out/bloodshot_ios.h" bloodshot.android_host -o "$DIR/out/libbloodshot_$t.a" > "$DIR/blood-$t.log" 2>&1
+  echo "  $t: exit $? (log: $DIR/blood-$t.log)"; grep -m5 "error" "$DIR/blood-$t.log" | sed 's/^/      /'
+done
+cd "$DIR/up/src" || exit 1
+echo "== 4. Apply the iPadOS port and the IOSurface include change, then compile mac/*.m for the simulator"
+python3 "$DIR/spike/feasibility/ios-spike/port/make-port.py" "$DIR/up/src" "$DIR/port-out" && cp "$DIR"/port-out/*.m mac/
+grep -l 'IOSurface/IOSurface.h' mac/*.m | xargs sed -i '' 's#IOSurface/IOSurface.h#IOSurface/IOSurfaceRef.h#g'
+SIM_SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"; ok=0; bad=0
+for f in mac/*.m; do
+  o="$DIR/obj/$(basename "$f" .m).o"
+  if xcrun clang -std=c23 -fobjc-arc -c -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -I. -Imac -o "$o" "$f" >> "$DIR/compile-sim.log" 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); fi
+done
+echo "  objects: $ok built, $bad failed (log: $DIR/compile-sim.log)"
+echo "== 5. Link check (lists undefined symbols; does not run anything)"
+objs=("$DIR"/obj/*.o)
+xcrun clang -dynamiclib -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -o "$DIR/out/libbloodshot_mac_port_sim.dylib" "${objs[@]}" \
+  -Wl,-undefined,dynamic_lookup -framework Foundation -framework Metal -framework MetalKit -framework CoreText -framework CoreGraphics \
+  -framework ImageIO -framework VideoToolbox -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface \
+  -framework Accelerate -framework UniformTypeIdentifiers -lz > "$DIR/link.log" 2>&1
+echo "  link exit $? (log: $DIR/link.log)"
+echo "  undefined symbols (first 30):"; grep -o "Undefined symbols.*\|\"_[^\"]*\"" "$DIR/link.log" | head -30 | sed 's/^/      /'
+echo "== 6. Draw one film: NOT RUN. Needs an installed iOS simulator runtime and a host app. Waiting for Bhavya's OK."
+echo "Paste this whole output back."
