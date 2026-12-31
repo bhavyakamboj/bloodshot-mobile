@@ -43,12 +43,14 @@ jobs:
           S="$ANDROID_HOME/cmdline-tools/latest/bin"; IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
           (yes || true) | "$S/sdkmanager" --install emulator platform-tools "$IMG" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # avdmanager and emulator default to different folders
           echo no | "$S/avdmanager" create avd -n m0 -k "$IMG" -d pixel_6 --force
           mkdir -p out
           nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
             -gpu swiftshader_indirect -memory 6144 -cores 4 -partition-size 8192 > out/emulator.log 2>&1 &
+          export EMU=$!
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          timeout 420 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -30 out/emulator.log; exit 1; }
+          timeout 420 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do kill -0 $EMU || exit 1; sleep 3; done' || { tail -30 out/emulator.log; exit 1; }
           adb shell input keyevent 82; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
       - name: Test the app
         run: bash verification/studio/m0/emulator-test.sh app/bloodshot-m0-test.apk out ${{ matrix.mode }}
