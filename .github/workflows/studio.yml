@@ -25,7 +25,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq autoconf automake libtool meson ninja-build gperf nasm ffmpeg fonts-noto-core libwayland-dev wayland-protocols libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          sudo apt-get install -y -qq autoconf automake libtool meson ninja-build gperf nasm ffmpeg fonts-noto-core libgl-dev libwayland-dev libxcb1-dev libxkbcommon-dev
           NDK=29.0.14206865; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
       - uses: actions/cache@v4

@@ -81,8 +81,10 @@ have harfbuzz || { fetch harfbuzz 4e0a74d85b38a5ade5e4556e00d07fbfb9fa6b0ef24816
 have fribidi || { fetch fribidi 01f15887e32a9d84503121e2da031f166ac07ca8e0c350aef2dbbeaad0f75b1d https://github.com/fribidi/fribidi/archive/refs/tags/v1.0.18.tar.gz
   meson_lib fribidi -Dtests=false -Ddocs=false -Dbin=false; mark fribidi; }
 have fontconfig || { fetch fontconfig 63a0658d0e06e0fa886106452b58ef04f21f58202ea02a94c39de0d3335d7c0e $UB/f/fontconfig/fontconfig_2.15.0.orig.tar.xz
-  meson_lib fontconfig -Ddoc=disabled -Dtests=disabled -Dtools=disabled -Dcache-build=disabled -Dnls=disabled \
-    --sysconfdir /system/etc --localstatedir /data/local/tmp; mark fontconfig; }
+  # Its config belongs in /system/etc on the phone, so install into a scratch root, not this computer's.
+  DESTDIR="$SRC/fontconfig/_root" meson_lib fontconfig -Ddoc=disabled -Dtests=disabled -Dtools=disabled -Dcache-build=disabled -Dnls=disabled \
+    --sysconfdir /system/etc --localstatedir /data/local/tmp
+  cp -R "$SRC/fontconfig/_root$PREFIX/." "$PREFIX/"; mark fontconfig; }
 have pixman || { fetch pixman ea1480efada2fd948bc75366f7c349e1c96d3297d09a3fe62626e38e234a625e $UB/p/pixman/pixman_0.42.2.orig.tar.gz
   # The old arm64 assembly doesn't build with current Clang; Cairo only draws small masks here.
   meson_lib pixman -Da64-neon=disabled -Dtests=disabled -Dgtk=disabled -Dlibpng=disabled -Dopenmp=disabled -Dcpu-features-path=; mark pixman; }
