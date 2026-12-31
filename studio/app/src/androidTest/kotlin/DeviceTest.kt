@@ -81,7 +81,7 @@ class DeviceTest {
         val longer = kotlinx.serialization.json.Json.parseToJsonElement("""[{"op":"set","id":"backdrop-1","fields":{"duration":$n}},{"op":"set","id":"title-1","fields":{"duration":$n}}]""")
         f.edit(f.log.head.id, "longer", "user", "Longer", longer as kotlinx.serialization.json.JsonArray)
         val rev = f.log.head.id; f.snapshot(rev); val seen = ArrayList<Int>()
-        val video = FilmRenderer(s.home, s.renderWorker).render(f.dir, rev, n, 12f) { done, _ -> seen += done }
+        val video = FilmRenderer(s.home, s.renderWorker).render(f.dir, rev, n) { done, _ -> seen += done }
         assertTrue(video.length() > 0); assertEquals(n, seen.last()); assertEquals(seen.sorted(), seen)
         assertEquals(setOf(video.name, "pieces.txt"), video.parentFile!!.list()!!.toSet())
         s.renderWorker.trim(); s.films.delete(f.project.id)

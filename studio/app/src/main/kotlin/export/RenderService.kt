@@ -51,7 +51,7 @@ class RenderService : Service() {
             try {
                 film.snapshot(revision)
                 var speed = 0f
-                val video = r.render(film.dir, revision, frames, FilmRenderer.mbps(film.project.canvas.width, film.project.canvas.height, film.project.rate.toFloat())) { done, fps ->
+                val video = r.render(film.dir, revision, frames) { done, fps ->
                     if (fps > 0) speed = fps
                     update { copy(done = maxOf(this.done, done), left = if (speed > 0 && step == RenderStatus.Step.DRAWING) ((frames - done) / speed).toInt() + 1 else null) }
                 }
