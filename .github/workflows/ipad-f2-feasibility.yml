@@ -22,8 +22,9 @@ jobs:
           curl -fsSL -o blood.tgz https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-macos-arm64.tar.gz
           echo "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1  blood.tgz" | shasum -a 256 -c -
           mkdir -p "$HOME/blood" && tar -xzf blood.tgz -C "$HOME/blood"
-          echo "$HOME/blood/bin" >> "$GITHUB_PATH"
-          find "$HOME/blood" -maxdepth 2 -name blood -type f
+          echo "$HOME/blood" >> "$GITHUB_PATH"
+          xattr -dr com.apple.quarantine "$HOME/blood" 2>/dev/null || true
+          "$HOME/blood/blood" --version
 
       - name: Show Xcode SDKs
         run: xcrun --sdk iphonesimulator --show-sdk-path && xcrun --sdk iphoneos --show-sdk-path
@@ -33,8 +34,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          blood build --target ios-sim-arm64 --emit staticlib -o out/libios_f2_sim.a
-          blood build --target ios-arm64 --emit staticlib -o out/libios_f2_device.a
+          "$HOME/blood/blood" build --target ios-sim-arm64 --emit staticlib -o out/libios_f2_sim.a
+          "$HOME/blood/blood" build --target ios-arm64 --emit staticlib -o out/libios_f2_device.a
           ls -l out
 
       - uses: actions/upload-artifact@v4
