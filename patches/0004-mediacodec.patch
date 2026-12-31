@@ -1,0 +1,225 @@
+diff --git a/src/host/commands/cli_parse.blood b/src/host/commands/cli_parse.blood
+index 2e18d74..5bdf664 100644
+--- a/src/host/commands/cli_parse.blood
++++ b/src/host/commands/cli_parse.blood
+@@ -91,12 +91,14 @@ pub fn parse_backend(raw: str) -> Backend fails { Error } {
+         Backend.Nvenc
+     } else if s == "mf" {
+         Backend.MediaFoundation
++    } else if s == "mediacodec" {
++        Backend.MediaCodec
+     } else if s == "vaapi" {
+         Backend.Vaapi
+     } else if s == "avfoundation" || s == "av" || s == "videotoolbox" {
+         Backend.AvFoundation
+     } else {
+-        fail err(ErrorKind.Cli, "unknown --backend '$raw' (expected auto, ffmpeg, vaapi, nvenc, mf, or avfoundation)")
++        fail err(ErrorKind.Cli, "unknown --backend '$raw' (expected auto, ffmpeg, vaapi, nvenc, mf, mediacodec, or avfoundation)")
+     }
+ }
+ 
+diff --git a/src/host/encode/encode_ffmpeg.blood b/src/host/encode/encode_ffmpeg.blood
+index 166fd59..3a4ef6e 100644
+--- a/src/host/encode/encode_ffmpeg.blood
++++ b/src/host/encode/encode_ffmpeg.blood
+@@ -55,6 +55,13 @@ priv fn media_foundation_quality(crf: u8) -> u64 {
+     }
+ }
+ 
++/// Average rate for MediaCodec when none is given: 0.12 bits per pixel, at least 1 Mbps.
++/// Constant quality is optional for Android encoders, so CRF has no portable equivalent.
++priv fn mediacodec_kbps(spec: CanvasSpec) -> u64 {
++    let px = spec.width_px.to_u64() * spec.height_px.to_u64() * spec.fps.to_u64()
++    std.num.max<u64>(px * 12u64 / 100000u64, 1000u64)
++}
++
+ priv fn build_ffmpeg_cmd(
+     out_path: str,
+     spec: CanvasSpec,
+@@ -187,6 +194,11 @@ priv fn build_ffmpeg_cmd_for(
+                 if opts.video_bitrate_kbps > 0u32 {
+                     args.push("-b:v"); args.push("${opts.video_bitrate_kbps}k")
+                 }
++            } else if opts.backend is Backend.MediaCodec {
++                args.push("-vf"); args.push("$bt709_scale,format=nv12,$bt709_tags")
++                args.push("-c:v"); args.push(if hevc { "hevc_mediacodec" } else { "h264_mediacodec" })
++                let kbps = if opts.video_bitrate_kbps > 0u32 { opts.video_bitrate_kbps.to_u64() } else { mediacodec_kbps(spec) }
++                args.push("-b:v"); args.push("${kbps}k")
+             } else if vaapi {
+                 args.push("-vf"); args.push("$bt709_scale,format=nv12,hwupload")
+                 args.push("-c:v"); args.push(if hevc { "hevc_vaapi" } else { "h264_vaapi" })
+diff --git a/src/host/encode/encoder.blood b/src/host/encode/encoder.blood
+index 9c072dd..449b43d 100644
+--- a/src/host/encode/encoder.blood
++++ b/src/host/encode/encoder.blood
+@@ -59,6 +59,8 @@ pub enum Backend {
+     Nvenc
+     /// Windows Media Foundation encoding via FFmpeg, selected explicitly.
+     MediaFoundation
++    /// Android hardware encoding via FFmpeg (`--enable-mediacodec`), selected explicitly.
++    MediaCodec
+ }
+ 
+ /// Render and encoding options.
+@@ -183,7 +185,7 @@ priv fn yuv420_capture(spec: CanvasSpec, opts: RenderOptions) -> bool {
+         && (spec.width_px.to_u64() & 1u64) == 0u64
+         && (spec.height_px.to_u64() & 1u64) == 0u64
+         && (opts.format is Format.Mp4H264 | Format.Mp4Hevc)
+-        && !(opts.backend is Backend.Vaapi | Backend.Nvenc | Backend.MediaFoundation)
++        && !(opts.backend is Backend.Vaapi | Backend.Nvenc | Backend.MediaFoundation | Backend.MediaCodec)
+ }
+ 
+ /// Structurally linear streaming video encoder.
+@@ -269,7 +271,7 @@ priv fn pick_use_av(opts: RenderOptions) -> bool {
+     match opts.backend {
+         Backend.AvFoundation => av_ok
+         Backend.Ffmpeg => false
+-        Backend.Vaapi | Backend.Nvenc | Backend.MediaFoundation => false
++        Backend.Vaapi | Backend.Nvenc | Backend.MediaFoundation | Backend.MediaCodec => false
+         Backend.Auto => std.os.target_os() == 1u8 && av_ok && (!opts.transparent || (opts.format is Format.MovProRes4444))
+     }
+ }
+@@ -308,6 +310,10 @@ priv fn encoder_open_for(
+         (std.os.target_os() != 2u8 || options.transparent || !(options.format is Format.Mp4H264 | Format.Mp4Hevc)) {
+         fail err(ErrorKind.Encode, "mf requires opaque H.264 or HEVC on Windows")
+     }
++    if options.backend is Backend.MediaCodec &&
++        (std.os.target_os() != 0u8 || options.transparent || !(options.format is Format.Mp4H264 | Format.Mp4Hevc)) {
++        fail err(ErrorKind.Encode, "mediacodec requires opaque H.264 or HEVC on Android")
++    }
+     if options.backend is Backend.Vaapi &&
+         (std.os.target_os() != 0u8 || options.transparent || !(options.format is Format.Mp4H264 | Format.Mp4Hevc)) {
+         fail err(ErrorKind.Encode, "vaapi requires opaque H.264 or HEVC on Linux")
+@@ -333,7 +339,7 @@ priv fn encoder_open_for(
+     let av_audio_path = ""
+ 
+     if shaped_audio {
+-        if require_av && !use_av && !(options.backend is Backend.Vaapi | Backend.Nvenc | Backend.MediaFoundation) {
++        if require_av && !use_av && !(options.backend is Backend.Vaapi | Backend.Nvenc | Backend.MediaFoundation | Backend.MediaCodec) {
+             let reason = if options.draft { "draft" } else { "video_bitrate_kbps" }
+             fail err(ErrorKind.Encode, hardware_backend_error(reason, std.os.target_os()))
+         }
+@@ -366,7 +372,7 @@ priv fn encoder_open_for(
+         }
+     }
+ 
+-    if require_av && !use_av && !(options.backend is Backend.Vaapi | Backend.Nvenc | Backend.MediaFoundation) {
++    if require_av && !use_av && !(options.backend is Backend.Vaapi | Backend.Nvenc | Backend.MediaFoundation | Backend.MediaCodec) {
+         if temp_audio_path.len > 0 { std.sys.Fs.remove(temp_audio_path) ?? () }
+         let reason = if options.draft { "draft" } else { "video_bitrate_kbps" }
+         fail err(ErrorKind.Encode, hardware_backend_error(reason, std.os.target_os()))
+diff --git a/src/host/tests/encode_tests.blood b/src/host/tests/encode_tests.blood
+index ecd5db8..75cf679 100644
+--- a/src/host/tests/encode_tests.blood
++++ b/src/host/tests/encode_tests.blood
+@@ -414,6 +414,19 @@ test "bloodshot.encode: GPU yuv420p eligibility and ffmpeg args skip CPU swscale
+     assert args_has_pair(nv_rate.args.view_of(), "-b:v", "8000k")
+ }
+ 
++test "bloodshot.encode: MediaCodec always sets a bitrate" {
++    let spec = CanvasSpec.hd1080p60()
++    let none: Vec<AudioClip> = []
++    let mc = build_ffmpeg_cmd("out.mp4", spec, none.view_of(), RenderOptions { format: Format.Mp4H264, backend: Backend.MediaCodec, keyframe_interval: 48u32 })
++    assert args_has_pair(mc.args.view_of(), "-c:v", "h264_mediacodec")
++    assert args_has_pair(mc.args.view_of(), "-b:v", "14929k")
++    assert args_has_pair(mc.args.view_of(), "-g", "48")
++    let hevc = build_ffmpeg_cmd("out.mp4", spec, none.view_of(), RenderOptions { format: Format.Mp4Hevc, backend: Backend.MediaCodec, video_bitrate_kbps: 8000u32 })
++    assert args_has_pair(hevc.args.view_of(), "-c:v", "hevc_mediacodec")
++    assert args_has_pair(hevc.args.view_of(), "-b:v", "8000k")
++    assert args_has_pair(hevc.args.view_of(), "-tag:v", "hvc1")
++}
++
+ test "bloodshot.encode: Backend.Nvenc rejects invalid formats and MediaFoundation stays Windows-only" {
+     provide { std.sys.SystemFs, std.sys.SystemProcess, Host } {
+         let spec = CanvasSpec.hd1080p60()
+diff --git a/src/project/cli/cli_render.blood b/src/project/cli/cli_render.blood
+index f15f00b..67dc12d 100644
+--- a/src/project/cli/cli_render.blood
++++ b/src/project/cli/cli_render.blood
+@@ -115,7 +115,8 @@ priv fn proj_dispatch_render(args: [str]) -> str
+             engine = "vulkan"
+         }
+     }
+-    if linux && engine_arg == "auto" && (codec_given == "h264_vaapi" || codec_given == "hevc_vaapi") {
++    if linux && engine_arg == "auto" && (codec_given == "h264_vaapi" || codec_given == "hevc_vaapi"
++        || proj_cr_mediacodec_codec(codec_given)) {
+         engine = "vulkan"
+     }
+     if linux && engine == "metal" { engine = "vulkan" }
+@@ -172,11 +173,13 @@ priv fn proj_dispatch_render(args: [str]) -> str
+     proj_require(!std.os.windows() || !codec.ends_with("_videotoolbox"), "codec",
+         "VideoToolbox requires macOS")?
+     proj_require(!(linux && codec.ends_with("_videotoolbox")), "codec",
+-        "use h264, hevc or their _vaapi or _nvenc variants on Linux")?
++        "use h264, hevc or their _vaapi, _nvenc or _mediacodec variants on Linux")?
+     proj_require(!codec.ends_with("_vaapi") || engine == "vulkan", "codec", "VAAPI requires --engine vulkan")?
+     proj_require(!proj_cr_nvenc_codec(codec) || (linux && engine == "vulkan") || (std.os.windows() && engine == "metal"),
+         "codec", "NVENC requires --engine vulkan on Linux or the native engine on Windows")?
+-    let hardware_codec = proj_cr_nvenc_codec(codec) || proj_cr_mf_codec(codec)
++    proj_require(!proj_cr_mediacodec_codec(codec) || (linux && engine == "vulkan"),
++        "codec", "MediaCodec requires --engine vulkan on Android")?
++    let hardware_codec = proj_cr_nvenc_codec(codec) || proj_cr_mediacodec_codec(codec) || proj_cr_mf_codec(codec)
+         || codec == "h264_videotoolbox" || codec == "hevc_videotoolbox"
+         || codec == "h264_vaapi" || codec == "hevc_vaapi"
+     proj_require(!(draft || delivery) || two_pass || hardware_codec, "codec",
+diff --git a/src/project/cli/cli_render_args.blood b/src/project/cli/cli_render_args.blood
+index 6162814..e95483e 100644
+--- a/src/project/cli/cli_render_args.blood
++++ b/src/project/cli/cli_render_args.blood
+@@ -31,13 +31,18 @@ priv fn proj_cr_engine_ok(s: str) -> bool {
+ 
+ priv fn proj_cr_codec_ok(s: str) -> bool {
+     proj_slice_has(["h264", "hevc", "prores", "exr", "h264_vaapi", "hevc_vaapi",
+-        "h264_nvenc", "hevc_nvenc", "h264_mf", "hevc_mf", "h264_videotoolbox", "hevc_videotoolbox"], s)
++        "h264_nvenc", "hevc_nvenc", "h264_mf", "hevc_mf", "h264_mediacodec", "hevc_mediacodec", "h264_videotoolbox", "hevc_videotoolbox"], s)
+ }
+ 
+ priv fn proj_cr_nvenc_codec(s: str) -> bool {
+     s == "h264_nvenc" || s == "hevc_nvenc"
+ }
+ 
++/// Android hardware encoders, reached through FFmpeg built with `--enable-mediacodec`.
++priv fn proj_cr_mediacodec_codec(s: str) -> bool {
++    s == "h264_mediacodec" || s == "hevc_mediacodec"
++}
++
+ priv fn proj_cr_mf_codec(s: str) -> bool {
+     s == "h264_mf" || s == "hevc_mf"
+ }
+diff --git a/src/project/host/project_manifest.blood b/src/project/host/project_manifest.blood
+index a2663a4..6cdc959 100644
+--- a/src/project/host/project_manifest.blood
++++ b/src/project/host/project_manifest.blood
+@@ -101,9 +101,9 @@ pub fn project_encoder(p: ProjectManifest) -> Option<RenderOptions> fails { Erro
+         if p.end <= p.start || p.end - p.start != 1 { fail err(ErrorKind.Cli, "png requires exactly one frame: end = start + 1") }
+         return .None
+     }
+-    let format = if p.codec == "h264_vaapi" || p.codec == "h264_nvenc" || p.codec == "h264_mf" || p.codec == "h264_videotoolbox" ||
++    let format = if p.codec == "h264_vaapi" || p.codec == "h264_nvenc" || p.codec == "h264_mf" || p.codec == "h264_mediacodec" || p.codec == "h264_videotoolbox" ||
+         p.codec == "h264" { Format.Mp4H264 }
+-        else if p.codec == "hevc_vaapi" || p.codec == "hevc_nvenc" || p.codec == "hevc_mf" || p.codec == "hevc_videotoolbox" ||
++        else if p.codec == "hevc_vaapi" || p.codec == "hevc_nvenc" || p.codec == "hevc_mf" || p.codec == "hevc_mediacodec" || p.codec == "hevc_videotoolbox" ||
+             p.codec == "hevc" { Format.Mp4Hevc }
+         else if p.codec == "prores" { Format.MovProRes4444 }
+         else { fail err(
+@@ -113,6 +113,7 @@ pub fn project_encoder(p: ProjectManifest) -> Option<RenderOptions> fails { Erro
+     let backend = if p.codec == "h264_vaapi" || p.codec == "hevc_vaapi" { Backend.Vaapi }
+         else if p.codec == "h264_nvenc" || p.codec == "hevc_nvenc" { Backend.Nvenc }
+         else if p.codec == "h264_mf" || p.codec == "hevc_mf" { Backend.MediaFoundation }
++        else if p.codec == "h264_mediacodec" || p.codec == "hevc_mediacodec" { Backend.MediaCodec }
+         else if p.codec == "h264" || p.codec == "hevc" || (p.codec == "prores" && std.os.target_os() != 1u8) { Backend.Ffmpeg }
+         else { Backend.AvFoundation }
+     let opts = RenderOptions {
+diff --git a/src/project/render/mux.blood b/src/project/render/mux.blood
+index f281102..d11588d 100644
+--- a/src/project/render/mux.blood
++++ b/src/project/render/mux.blood
+@@ -148,7 +148,7 @@ priv fn proj_mux_run(project: PJson, media: [ProjMediaMetadata], video: str, out
+     start: i64, end: i64, codec: str, audio: bool)
+     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, Host } fails { ProjError } {
+     if !proj_slice_has(["h264", "hevc", "h264_vaapi", "hevc_vaapi", "h264_nvenc", "hevc_nvenc",
+-        "h264_mf", "hevc_mf", "h264_videotoolbox", "hevc_videotoolbox", "prores"], codec) {
++        "h264_mf", "hevc_mf", "h264_mediacodec", "hevc_mediacodec", "h264_videotoolbox", "hevc_videotoolbox", "prores"], codec) {
+         fail proj_failed("unsupported mux codec: ${codec}")
+     }
+     let rate = proj_rate_of(project)?
