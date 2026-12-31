@@ -55,7 +55,8 @@ class Engine(private val ctx: Context) {
         // The translator looks programs up by the short name the engine starts them with, relative to the
         // working folder. Real devices don't need this.
         if (translated) { link("films/ffmpeg", "libffmpeg.so"); link("films/ffprobe", "libffprobe.so") }
-        return if (inApp) runInApp(all) else run("libproject.so", all, timeoutS)
+        // Intel emulators draw without a GPU and can need several seconds a frame.
+        return if (inApp) runInApp(all) else run("libproject.so", all, if (translated) timeoutS * 4 else timeoutS)
     }
     fun ffmpeg(vararg args: String, timeoutS: Long = 300) =
         run("libffmpeg.so", listOf("-hide_banner", "-nostdin", "-y") + args, timeoutS)
@@ -97,11 +98,30 @@ class Engine(private val ctx: Context) {
             cpu.sample()
         }
         // A stuck encoder can leave a program that even a forced stop doesn't end; never wait on it forever.
-        if (!done) { p.destroyForcibly(); p.waitFor(10, TimeUnit.SECONDS) }
+        if (!done) {
+            // Stopping the timeline tool alone would leave the renderer and encoder it started running.
+            val started = descendants(p)
+            p.destroyForcibly(); started.forEach(android.os.Process::killProcess)
+            p.waitFor(10, TimeUnit.SECONDS)
+        }
         val ms = (System.nanoTime() - t0) / 1_000_000
         reader.join(3000)
         val s = synchronized(text) { text.toString() }
         return Result(if (done) p.exitValue() else -999, ms, if (done) s else "timed out after ${timeoutS}s\n$s", cpu.seconds() * 1000 / ms.coerceAtLeast(1))
+    }
+
+    /** Every program started by [p], directly or not. Java hides the process number on Android, so it is read from the text. */
+    private fun descendants(p: Process): List<Int> {
+        val root = Regex("pid=(\\d+)").find(p.toString())?.groupValues?.get(1)?.toIntOrNull() ?: return emptyList()
+        val parent = HashMap<Int, Int>()
+        for (d in File("/proc").listFiles().orEmpty()) {
+            val pid = d.name.toIntOrNull() ?: continue
+            parent[pid] = runCatching { File(d, "stat").readText().substringAfterLast(") ").split(' ')[1].toInt() }.getOrNull() ?: continue
+        }
+        val found = mutableListOf(root)
+        var i = 0
+        while (i < found.size) { val at = found[i++]; found += parent.filter { it.value == at }.keys }
+        return found.drop(1)
     }
 
     /** CPU time used by our child programs, and with [self] by this app, sampled from /proc. Slightly low for very short runs. */

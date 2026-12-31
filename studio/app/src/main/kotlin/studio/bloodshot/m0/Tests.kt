@@ -13,6 +13,8 @@ private val FILMS = listOf("01-type-shapes", "02-video-caption", "03-particles-m
 
 class Tests(private val ctx: Context) {
     private val e = Engine(ctx)
+    /** The emulator test splits the films over several emulators by naming one in this file. Normally all run. */
+    private val films = File(ctx.filesDir, "only-film").takeIf { it.exists() }?.readText()?.trim().let { only -> FILMS.filter { only == null || it == only } }
     private fun note(s: String) { Report.running = s }
 
     /** S1, S2 and S4: about 2 to 5 minutes. */
@@ -22,7 +24,7 @@ class Tests(private val ctx: Context) {
         e.prepare()
         note("Starting the timeline tool")
         e.project("schema", "--index").let { Report.add(s, "S1 timeline tool starts", it.ok, "ms" to it.ms, "detail" to if (it.ok) "" else it.brief) }
-        for (f in FILMS) {
+        for (f in films) {
             note("Still: $f")
             val png = File(e.out, "$f.png").apply { delete() }
             val r = e.project("still", "$f.json", "--engine", "vulkan", "--at", "f48", "-o", png.path)
@@ -33,13 +35,13 @@ class Tests(private val ctx: Context) {
         // The first run of each film also pays for shader compiling, so whole films come after the stills.
         // This FFmpeg has no software H.264 encoder (those are GPL), so ProRes measures drawing without the hardware one.
         val hwWorks = HashMap<String, Boolean>()
-        for (f in FILMS) for (hw in listOf(false, true)) hwWorks[f] = film(f, hw, false)
-        join()
+        for (f in films) for (hw in listOf(false, true)) hwWorks[f] = film(f, hw, false)
+        if (FILMS[0] in films) join()
         Report.add(s, "S2 GPU load readable by apps", true, "detail" to listOf(
             "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/kernel/gpu/gpu_busy", "/sys/class/kgsl/kgsl-3d0/gpu_model", "/sys/kernel/gpu/gpu_model")
             .joinToString { p -> p.substringAfterLast('/') + "=" + runCatching { File(p).readText().trim() }.getOrDefault("no access") })
         // Last, because a graphics crash in here would take the whole app with it.
-        for (f in FILMS) film(f, hwWorks[f] == true, true)
+        for (f in films) film(f, hwWorks[f] == true, true)
     }
 
     private fun film(f: String, hw: Boolean, inApp: Boolean): Boolean {
