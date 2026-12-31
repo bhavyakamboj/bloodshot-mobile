@@ -6,4 +6,4 @@
  "clips":[
   {"id":"back","src":"bg","track":0,"at":0,"in":0,"duration":96},
   {"id":"fx","src":"sparks","track":1,"at":0,"in":0,"duration":96},
-  {"id":"song","src":"music","track":0,"at":0,"in":0,"duration":96}]}
+  {"id":"song","src":"music","track":2,"at":0,"in":0,"duration":96}]}

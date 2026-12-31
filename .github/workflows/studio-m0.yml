@@ -28,7 +28,7 @@ jobs:
             set -euo pipefail
             pkg update -y
             pkg install -y clang git curl tar unzip coreutils file ffmpeg libpng zlib freetype harfbuzz fontconfig libcairo fribidi libicu libexif vulkan-loader vulkan-headers spirv-tools x11-repo
-            pkg install -y glu
+            pkg install -y glu libglvnd-dev libandroid-spawn libwayland libxcb libxkbcommon  # headers for GL, posix_spawn and the headless GPU shell
             pkg install -y mesa-vulkan-icd-swrast || pkg install -y vulkan-icd || true
             mkdir -p ~/work && cp -R /src/. ~/work/ && rm -rf ~/work/.git && cd ~/work
             bash engine/probe/s1-termux.sh ~/out

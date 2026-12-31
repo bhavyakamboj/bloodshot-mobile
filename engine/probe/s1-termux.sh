@@ -31,6 +31,14 @@ step build-film 3600 bash "$ROOT/android/build-film.sh" copper_relay   # control
 step build-project 3600 env -C "$U" "$TC/bin/blood" build --target android-arm64 bloodshot.project_cli.main -o target/project
 step build-project-render 3600 env -C "$U" "$TC/bin/blood" build --target android-arm64 bloodshot.project_render.main -o target/project_render
 
+# Phones have these in /system/lib64; the container only has Termux's copies, which wgpu-native
+# doesn't look for. Expose just those files, and only where the real one is missing.
+mkdir -p "$OUT/stub"
+for lib in libandroid.so libvulkan.so; do
+  [ -e "/system/lib64/$lib" ] || ln -sf "$PREFIX/lib/$lib" "$OUT/stub/$lib"
+done
+export LD_LIBRARY_PATH="$OUT/stub"
+
 P="$U/target/project"
 export BLOODSHOT_PROJECT_RENDER="$U/target/project_render"
 file "$P" "$BLOODSHOT_PROJECT_RENDER" > "$OUT/binaries.txt" 2>&1
