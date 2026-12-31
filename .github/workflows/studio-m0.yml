@@ -5,7 +5,7 @@ name: Studio M0 probe
 on:
   push:
     branches: ["001-android-film-studio"]
-    paths: ["engine/**", "patches/**", "android/**", "scripts/**", ".github/workflows/studio-m0.yml"]
+    paths: ["engine/**", "patches/**", "android/**", "scripts/**", "studio/**", ".github/workflows/studio-m0.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,16 +26,21 @@ jobs:
           set -uo pipefail
           docker create --name s1 --platform linux/arm64 -v "$PWD:/src:ro" termux/termux-docker:aarch64 bash -lc '
             set -euo pipefail
-            pkg update -y
-            pkg install -y clang git curl tar unzip coreutils file ffmpeg libpng zlib freetype harfbuzz fontconfig libcairo fribidi libicu libexif vulkan-loader vulkan-headers spirv-tools x11-repo
-            pkg install -y glu libglvnd-dev libandroid-spawn libwayland libxcb libxkbcommon  # headers for GL, posix_spawn and the headless GPU shell
-            pkg install -y mesa-vulkan-icd-swrast || pkg install -y vulkan-icd || true
+            # pkg picks a random mirror, and some are too slow to finish; use the main server directly.
+            echo "deb https://packages-cf.termux.dev/apt/termux-main stable main" > $PREFIX/etc/apt/sources.list
+            apt-get update
+            apt-get upgrade -y -o Dpkg::Options::=--force-confnew
+            apt-get install -y clang git curl tar unzip coreutils file ffmpeg libpng zlib freetype harfbuzz fontconfig libcairo fribidi libicu libexif vulkan-loader vulkan-headers spirv-tools patchelf x11-repo
+            apt-get update; apt-get install -y glu libglvnd-dev libandroid-spawn libwayland libxcb libxkbcommon  # headers for GL, posix_spawn and the headless GPU shell
+            apt-get install -y mesa-vulkan-icd-swrast
             mkdir -p ~/work && cp -R /src/. ~/work/ && rm -rf ~/work/.git && cd ~/work
             bash engine/probe/s1-termux.sh ~/out
+            bash engine/probe/bundle.sh ~/out ~/bundle
           '
           docker start -a s1; rc=$?
           docker cp s1:/data/data/com.termux/files/home/out ./out || mkdir -p out
-          sudo chown -R "$(id -u):$(id -g)" out && chmod -R u+rwX out  # Termux files are private to its user
+          docker cp s1:/data/data/com.termux/files/home/bundle ./bundle || mkdir -p bundle
+          sudo chown -R "$(id -u):$(id -g)" out bundle && chmod -R u+rwX out bundle  # Termux files are private to its user
           { echo '### S1 (Termux container)'; echo '```'; cat out/summary.tsv 2>/dev/null || echo 'no summary: container setup failed'; cat out/binaries.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - uses: actions/upload-artifact@v4
@@ -44,3 +49,48 @@ jobs:
           name: s1-termux
           path: out
           if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-bundle
+          path: bundle
+          if-no-files-found: error
+          retention-days: 7
+
+  # The feasibility test app. TEST ONLY: it carries Termux's GPL FFmpeg.
+  test-app:
+    needs: s1-termux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-bundle
+          path: studio/app/src/main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+      - name: Build the APK
+        working-directory: studio
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
+      - name: Check the APK
+        run: |
+          set -euo pipefail
+          mkdir -p dist && cp studio/app/build/outputs/apk/debug/app-debug.apk dist/bloodshot-m0-test.apk
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/36.* | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs dist/bloodshot-m0-test.apk | head -2
+          "$BT/aapt2" dump badging dist/bloodshot-m0-test.apk | grep -E "^package|sdkVersion|targetSdk|native-code|uses-permission"
+          unzip -l dist/bloodshot-m0-test.apk > list.txt
+          want="$(ls studio/app/src/main/jniLibs/arm64-v8a | wc -l)"; got="$(grep -c 'lib/arm64-v8a/.*\.so' list.txt)"
+          echo "libraries: $got of $want"; [ "$got" = "$want" ]
+          for a in films/input.mp4 refs/01-type-shapes-f48.png fonts/DejaVuSans.ttf; do grep -q "assets/$a" list.txt; done
+          ls -l dist; (cd dist && sha256sum *.apk) | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bloodshot-m0-test
+          path: dist
+          retention-days: 14

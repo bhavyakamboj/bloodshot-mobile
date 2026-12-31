@@ -1,0 +1,142 @@
+package studio.bloodshot.m0
+
+import android.content.Context
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.SystemClock
+import java.io.File
+import kotlin.concurrent.thread
+
+private val FILMS = listOf("01-type-shapes", "02-video-caption", "03-particles-music")
+
+class Tests(private val ctx: Context) {
+    private val e = Engine(ctx)
+    private fun note(s: String) { Report.running = s }
+
+    /** S1, S2 and S4: about 2 to 5 minutes. */
+    fun quick() {
+        val s = "quick"
+        Report.begin(s)
+        e.prepare()
+        note("Starting the timeline tool")
+        e.project("schema", "--index").let { Report.add(s, "S1 timeline tool starts", it.ok, "ms" to it.ms, "detail" to if (it.ok) "" else it.brief) }
+        for (f in FILMS) {
+            note("Still: $f")
+            val png = File(e.out, "$f.png").apply { delete() }
+            val r = e.project("still", "$f.json", "--engine", "vulkan", "--at", "f48", "-o", png.path)
+            val ssim = if (r.ok) ssim(png.path, File(e.refs, "$f-f48.png").path) else null
+            Report.add(s, "S1 still $f matches reference", r.ok && (ssim ?: 0.0) >= 0.98,
+                "ms" to r.ms, "ssim" to ssim, "cores" to r.cores, "detail" to r.brief)
+        }
+        // The first run of each film also pays for shader compiling, so whole films come after the stills.
+        for (f in FILMS) for (hw in listOf(false, true)) {
+            note("Film: $f (${if (hw) "hardware" else "software"} encoder)")
+            val mp4 = File(e.out, "$f-${if (hw) "hw" else "sw"}.mp4").apply { delete() }
+            val r = e.project("render", "$f.json", "--engine", "vulkan", "--codec", "h264", "-o", mp4.path, hw = hw)
+            val frames = if (r.ok) frames(mp4) else 0
+            Report.add(s, "S2 film $f, ${if (hw) "hardware" else "software"} encoder", r.ok && frames == 96,
+                "ms" to r.ms, "fps" to frames * 1000.0 / r.ms, "cores" to r.cores, "frames" to frames,
+                "bytes" to mp4.length(), "detail" to if (r.ok && frames == 96) "" else r.brief)
+        }
+        join()
+        Report.add(s, "S2 GPU load readable by apps", true, "detail" to listOf(
+            "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/kernel/gpu/gpu_busy", "/sys/class/kgsl/kgsl-3d0/gpu_model", "/sys/kernel/gpu/gpu_model")
+            .joinToString { p -> p.substringAfterLast('/') + "=" + runCatching { File(p).readText().trim() }.getOrDefault("no access") })
+    }
+
+    /** S4: two halves encoded at the same time by the hardware encoder, then joined without re-encoding. */
+    private fun join() {
+        val src = "testsrc2=size=1920x1080:rate=24:duration=4"
+        for (codec in listOf("h264", "hevc")) {
+            note("Joining $codec segments")
+            val parts = listOf(0 to 48, 48 to 96)
+            val results = arrayOfNulls<Engine.Result>(2)
+            parts.mapIndexed { i, (a, b) -> thread {
+                results[i] = e.ffmpeg("-loglevel", "error", "-f", "lavfi", "-i", src, "-vf", "trim=start_frame=$a:end_frame=$b,setpts=PTS-STARTPTS,format=nv12",
+                    "-c:v", "${codec}_mediacodec", "-b:v", "16M", "-g", "24", File(e.out, "$codec-$i.mp4").path)
+            } }.forEach { it.join() }
+            val bad = results.firstOrNull { it?.ok != true }
+            if (bad != null || results.any { it == null }) {
+                Report.add("quick", "S4 join $codec segments", false, "detail" to "encoding failed: ${bad?.brief}"); continue
+            }
+            val list = File(e.out, "$codec.txt").apply { writeText("file '${e.out}/$codec-0.mp4'\nfile '${e.out}/$codec-1.mp4'\n") }
+            val joined = File(e.out, "$codec-joined.mp4").apply { delete() }
+            val r = e.ffmpeg("-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list.path, "-i", "music.wav",
+                "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", joined.path)
+            val n = if (r.ok) frames(joined) else 0
+            // Per-frame match against the source: a lost, repeated or damaged frame at the join shows up as a dip.
+            val cmp = e.ffmpeg("-loglevel", "error", "-i", joined.path, "-f", "lavfi", "-i", src, "-lavfi",
+                "[0:v]settb=1/24,setpts=N,format=yuv420p[a];[1:v]settb=1/24,setpts=N,format=yuv420p[b];[a][b]ssim=stats_file=-", "-an", "-f", "null", "-")
+            val all = Regex("All:([0-9.]+)").findAll(cmp.text).map { it.groupValues[1].toDouble() }.toList()
+            val min = all.minOrNull() ?: 0.0
+            val times = e.ffprobe("-v", "error", "-show_entries", "stream=codec_type,duration", "-of", "csv=p=0", joined.path)
+            Report.add("quick", "S4 join $codec segments", n == 96 && min >= 0.9, "ms" to results.maxOf { it!!.ms }, "frames" to n,
+                "ssim" to min, "seam" to all.drop(46).take(4).joinToString(), "durations" to times.text.trim().replace("\n", " "),
+                "detail" to if (n == 96 && min >= 0.9) "" else r.brief + " " + cmp.brief)
+        }
+    }
+
+    /** S3: renders one film after another for 20 minutes. Meant to be run with the screen off. */
+    fun long(minutes: Int = 20) {
+        val s = "long"
+        Report.begin(s)
+        e.prepare()
+        val pm = ctx.getSystemService(PowerManager::class.java)
+        val f = FILMS[2]
+        val out = File(e.out, "long.mp4")
+        out.delete()
+        val hw = e.project("render", "$f.json", "--engine", "vulkan", "--codec", "h264", "-o", out.path, hw = true).ok && frames(out) == 96
+        val start = SystemClock.elapsedRealtime()
+        var n = 0; var fails = 0; var off = 0; var last: Engine.Result? = null
+        val speeds = ArrayList<Double>()
+        while (SystemClock.elapsedRealtime() - start < minutes * 60_000L) {
+            val min = (SystemClock.elapsedRealtime() - start) / 60_000
+            note("Long test: minute $min of $minutes, $n films, $fails failed. Keep the screen off.")
+            out.delete()
+            val r = e.project("render", "$f.json", "--engine", "vulkan", "--codec", "h264", "-o", out.path, hw = hw)
+            last = r; n++
+            if (!pm.isInteractive) off++
+            if (r.ok) speeds += 96_000.0 / r.ms else { fails++; Report.add(s, "film $n failed", false, "minute" to min, "detail" to r.brief) }
+            if (n % 10 == 1) Report.add(s, "minute $min", r.ok, "fps" to 96_000.0 / r.ms, "cores" to r.cores,
+                "thermal" to pm.currentThermalStatus, "batteryC" to batteryC(), "screenOff" to !pm.isInteractive)
+            if (fails >= 5) break
+        }
+        val ran = (SystemClock.elapsedRealtime() - start) / 60_000.0
+        val offShare = if (n > 0) off.toDouble() / n else 0.0
+        Report.add(s, "S3 $minutes minutes, screen off", fails == 0 && ran >= minutes && offShare >= 0.9, "films" to n, "failed" to fails,
+            "minutes" to ran, "screenOffShare" to offShare, "hardwareEncoder" to hw,
+            "fps" to speeds.average().takeIf { !it.isNaN() }, "firstFps" to speeds.take(5).average().takeIf { !it.isNaN() },
+            "lastFps" to speeds.takeLast(5).average().takeIf { !it.isNaN() },
+            "detail" to if (offShare < 0.9) "The screen was on for part of the test." else last?.takeIf { !it.ok }?.brief)
+    }
+
+    /** S5: checks an edited film that came back from an assistant app. */
+    fun reply(app: String, text: String) {
+        e.prepare()
+        val block = Regex("```[\\w-]*\\s*(\\{.*?\\})\\s*```", RegexOption.DOT_MATCHES_ALL).find(text)?.groupValues?.get(1)
+            ?: text.substring(text.indexOf('{').coerceAtLeast(0), (text.lastIndexOf('}') + 1).coerceAtLeast(text.indexOf('{').coerceAtLeast(0)))
+        val file = File(e.films, "reply.json").apply { writeText(block) }
+        val v = e.project("validate", file.path)
+        val png = File(e.out, "reply.png").apply { delete() }
+        val r = if (v.ok) e.project("still", file.path, "--engine", "vulkan", "--at", "f48", "-o", png.path) else v
+        val changed = block.contains(PACKET_TITLE)
+        Report.add("assistant", "S5 reply from $app", r.ok && changed, "titleChanged" to changed, "chars" to text.length, "detail" to if (r.ok && changed) "" else r.brief)
+    }
+
+    fun packetText() = "You are the editor of a short film stored as JSON. The attached image is the frame at 2 seconds.\n" +
+        "Change the title text to \"$PACKET_TITLE\", make it 120 in size, and make the background a deep blue gradient.\n" +
+        "Keep every other field. Reply with the complete updated JSON in one code block tagged bloodshot-edit, and nothing else.\n\n" +
+        File(e.films, "01-type-shapes.json").readText()
+
+    fun packetImage() = File(e.out, "01-type-shapes.png").takeIf { it.exists() } ?: File(e.refs, "01-type-shapes-f48.png")
+    fun prepare() = e.prepare()
+
+    private fun frames(f: File) = e.ffprobe("-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", f.path)
+        .text.trim().trimEnd(',').toIntOrNull() ?: 0
+    private fun ssim(a: String, b: String) = Regex("All:([0-9.]+)").find(e.ffmpeg("-i", a, "-i", b, "-lavfi", "ssim", "-f", "null", "-").text)?.groupValues?.get(1)?.toDoubleOrNull()
+    private fun batteryC() = (ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
+
+    companion object { const val PACKET_TITLE = "Made on my phone" }
+}
