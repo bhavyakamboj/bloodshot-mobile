@@ -44,7 +44,7 @@ class FilmPacketTest {
     @Test fun `every example in the guide works`() {
         val raw = PacketBuilder::class.java.getResource("/guide/edits.md")!!.readText()
         val d = Desk(); val examples = Regex("```ops\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(raw).map { it.groupValues[1] }.toList()
-        assertEquals(6, examples.size)
+        assertEquals(7, examples.size)
         for (e in examples) { val r = d.read(d.block(d.send().packet, e)).ready(); assertTrue(d.importer.accept(r).ok, e) }
         assertTrue(engine.validate(File(d.film.dir, "project.json")).ok)
     }
@@ -54,7 +54,7 @@ class FilmPacketTest {
         val b = d.send()
         for (w in listOf("Make the title red", "The end", b.packet.id, d.film.log.head.id, "```bloodshot-edit", "photo", "six frames")) assertTrue(w in b.text, w)
         assertFalse("secret-name" in b.text); assertFalse(tmp.root.path in b.text)
-        assertTrue(b.text.length < 12_000, "${b.text.length} characters")
+        assertTrue(b.text.length < 14_000, "${b.text.length} characters")
         assertEquals(b.packet, PacketLog(File(tmp.root, "packets.json")).find(b.packet.id)) // survives a restart
     }
 

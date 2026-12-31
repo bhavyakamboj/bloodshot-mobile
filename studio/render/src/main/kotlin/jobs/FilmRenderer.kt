@@ -19,8 +19,8 @@ class FilmRenderer(private val home: EngineHome, private val worker: RenderWorke
     fun resume() { paused = false; worker.resume() }
     fun cancel() { cancelled = true; paused = false; worker.cancel() }
 
-    /** [revision] must have been saved with Film.snapshot. Blocks until the video is ready; throws [RenderFailed]. */
-    fun render(dir: File, revision: String, frames: Int, progress: Progress): File {
+    /** [revision] must have been saved with Film.snapshot. [mbps] is the average rate of the video. Blocks until the video is ready; throws [RenderFailed]. */
+    fun render(dir: File, revision: String, frames: Int, mbps: Float, progress: Progress): File {
         if (frames <= 0) throw RenderFailed("engine", "the film is empty")
         val codec = if (home.emulated) "prores" else "h264"
         val end = if (codec == "prores") "mov" else "mp4"
@@ -29,7 +29,7 @@ class FilmRenderer(private val home: EngineHome, private val worker: RenderWorke
         if (film.exists()) return film
         folder.listFiles().orEmpty().filter { it.name.startsWith(".") }.forEach { it.deleteRecursively() } // half-made pieces of a stopped render
         val pieces = pieces(frames)
-        val spec = Bundle().apply { putString("codec", codec); putInt("keyframes", 48) }
+        val spec = Bundle().apply { putString("codec", codec); putInt("keyframes", 48); putFloat("videoMbps", mbps) }
         for ((i, r) in pieces.withIndex()) {
             val part = File(folder, "$i.$end")
             // The engine names a piece only when it is finished, so one that is there from an earlier try is good.
@@ -56,6 +56,8 @@ class FilmRenderer(private val home: EngineHome, private val worker: RenderWorke
     }
 
     companion object {
+        /** Phone encoders have no quality setting, only a rate. Gradients, grain and moving type need about 0.4 bits a pixel; the engine's own default is 0.12. */
+        fun mbps(width: Int, height: Int, rate: Float) = (width.toFloat() * height * rate * 0.4f / 1_000_000).coerceIn(8f, 60f)
         private val FINAL = setOf("missing_media", "disk_full", "gpu_mismatch")
         private const val PIECE = 240
         /** A last piece shorter than half a second would be wasteful, so it joins the one before. */

@@ -38,4 +38,31 @@ Remove a clip, change its start and end, or split it:
 [{"op":"trim","id":"bye","start":50,"end":90},{"op":"split","id":"bye","at":70,"new_id":"bye-2"},{"op":"remove","id":"bye-2"}]
 ```
 Make the film longer by adding clips after the last frame or raising `duration`. For a new scene, use a new background clip and new text at the same time.
-Effects: blur, glow, drop_shadow, grade (stops, contrast, saturation), film_grain, directional_blur.
+Effects: blur, glow, drop_shadow, grade (stops, kelvin, contrast, saturation), film_grain, directional_blur.
+
+## Make it look like a film
+For a new scene, or when I ask for something better, richer or more cinematic, build a picture and not a slide. For a small request, change only what I asked for.
+- Depth: a gradient sky, then two or three drawn shapes (`path`), each darker and nearer, then light dust, then words. Draw what the story is about: hills, a skyline, waves, a window, rails.
+- Movement: something always moves. Give near and far layers their own `group` so near ones slide faster. Let words arrive over 15 to 30 frames, then keep a slow push of about 5%.
+- Light: one source with `glow`, and three or four related colours. Contrast above 1.05 crushes dark skies.
+- Words: few and large (150 to 240 on 1920x1080), clear of the edges, with a soft `drop_shadow`. Vary the size between title and small lines.
+- Finish: `shutter` once for motion blur, and an `adjustment` clip on the top track with light grain.
+- Time: 3 to 5 seconds a scene. Change the picture between scenes, not only the words.
+A whole scene, after the first 96 frames. Group keys count from the start of the film, clip keys from the start of the clip. Fit sizes to this film's picture:
+```ops
+[{"op":"shutter","degrees":180,"samples":8},
+ {"op":"group","id":"far","group":{"transform":{"tx":[{"at":96,"value":0},{"at":192,"value":-60}]}}},
+ {"op":"group","id":"near","group":{"transform":{"tx":[{"at":96,"value":0},{"at":192,"value":-260}]}}},
+ {"op":"generate","id":"dusk","source":{"type":"gradient","from":"#141A3C","to":"#E0683C","angle":90}},
+ {"op":"add","clip":{"id":"dusk-1","src":"dusk","track":10,"at":96,"in":0,"duration":96}},
+ {"op":"generate","id":"sun","source":{"type":"solid","color":"#FFD9A0","radius":130}},
+ {"op":"add","clip":{"id":"sun-1","src":"sun","parent":"far","track":11,"at":96,"in":0,"duration":96,"rect":[1240,560,260,260],"effects":[{"type":"glow","radius":160,"intensity":2,"tint":[1,0.5,0.2]}]}},
+ {"op":"generate","id":"hills","source":{"type":"path","viewbox":[2400,500],"commands":[["M",0,260],["C",300,60,520,120,760,220],["C",980,310,1180,40,1460,110],["C",1760,190,1960,300,2400,120],["L",2400,500],["L",0,500],["Z"]],"fill":"#3A1B33"}},
+ {"op":"add","clip":{"id":"hills-1","src":"hills","parent":"near","track":12,"at":96,"in":0,"duration":96,"rect":[-120,640,2400,500]}},
+ {"op":"generate","id":"embers","source":{"type":"particles","seed":7,"rate":60,"life_ms":4000,"life_random":0.5,"shape":"box","origin":[0.5,0.75],"extent":[960,240],"speed":26,"speed_random":0.7,"angle":-80,"spread":50,"color":"#FFC98A","size":[2,5,2],"fade":[0,0.8,0],"blend":"add"}},
+ {"op":"add","clip":{"id":"embers-1","src":"embers","track":13,"at":96,"in":0,"duration":96}},
+ {"op":"generate","id":"head","source":{"type":"text","text":"Homeward","size":210,"color":"#FFF3E0","weight":"bold","align":"center","tracking_em":0.02,"animator":{"ty":70,"opacity":0,"selector":{"shape":"ramp_up","end":0.45,"offset":[{"at":4,"value":-0.45,"ease":"smooth"},{"at":34,"value":1}]}}}},
+ {"op":"add","clip":{"id":"head-1","src":"head","track":14,"at":96,"in":0,"duration":96,"rect":[160,260,1600,300],"effects":[{"type":"drop_shadow","radius":30,"dy":10,"tint":[0,0,0,0.5]}],"transform":{"scale_x":[{"at":0,"value":1},{"at":96,"value":1.05}],"scale_y":[{"at":0,"value":1},{"at":96,"value":1.05}]}}},
+ {"op":"generate","id":"finish","source":{"type":"adjustment"}},
+ {"op":"add","clip":{"id":"finish-1","src":"finish","track":20,"at":0,"in":0,"duration":192,"effects":[{"type":"grade","saturation":1.1},{"type":"film_grain","amount":0.35}]}}]
+```
