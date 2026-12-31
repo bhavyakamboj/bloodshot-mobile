@@ -29,3 +29,8 @@ By share, clipboard button or paste. The reply may have any text around exactly 
 - Show the change list and a still, then apply through `apply_edits` with `requestId = packetId`.
 - On errors, build a correction message with the exact problems for the director to send back.
 - Clipboard is read only when the director taps the button.
+
+**As built (T054 to T058)**
+- One picture goes out: a contact sheet of up to six frames. Chosen references follow with file import (US2).
+- `requestId` is `packetId` plus a short hash of the operations. The same edit is reported as already applied. A different edit with the same `packetId` counts as the next step of the same chat and is tried on the film as it is now.
+- A reply that lost its `packetId` belongs to the last message sent.

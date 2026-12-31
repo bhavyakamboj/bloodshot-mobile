@@ -17,6 +17,7 @@ class EngineReply(val json: JsonObject) {
     val film get() = json.getValue("project").jsonObject
     val undo get() = json.getValue("undo").jsonArray
     val revision get() = json.getValue("revision").jsonPrimitive.content
+    val changes get() = json.getValue("changes").jsonObject
     val dirty get() = json.getValue("changes").jsonObject.getValue("dirty").jsonArray.map { it.jsonArray[0].jsonPrimitive.int until it.jsonArray[1].jsonPrimitive.int }
 }
 

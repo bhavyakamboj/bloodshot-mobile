@@ -71,13 +71,24 @@ class RevisionLog private constructor(private val dir: File, private val engine:
                allow: (before: JsonObject, reply: EngineReply) -> EditResult.Refused? = { _, _ -> null }): EditResult {
         repeated(requestId)?.let { return it }
         if (base != head.id) return EditResult.Stale(head.id)
-        if (ops.isEmpty()) return EditResult.Refused("invalid", "there is nothing to change", "ops")
+        return when (val t = attempt(ops, allow)) {
+            is Attempt.No -> t.why
+            is Attempt.Yes -> save(t.reply.film, revision(author, summary, ops, t.reply.undo, requestId, t.reply.revision), t.reply.dirty)
+        }
+    }
+
+    sealed interface Attempt { class Yes(val reply: EngineReply) : Attempt; class No(val why: EditResult.Refused) : Attempt }
+
+    /** What [ops] would do to the film as it is now. Saves nothing. */
+    @Synchronized
+    fun attempt(ops: JsonArray, allow: (before: JsonObject, reply: EngineReply) -> EditResult.Refused? = { _, _ -> null }): Attempt {
+        if (ops.isEmpty()) return Attempt.No(EditResult.Refused("invalid", "there is nothing to change", "ops"))
         // The engine's undo starts with a guard on an exact film; from an editor that would be a second, hidden base.
-        ops.forEachIndexed { i, op -> if ((op as? JsonObject)?.get("op") == JsonPrimitive("guard")) return EditResult.Refused("invalid", "guard isn't an edit", "ops[$i].op") }
+        ops.forEachIndexed { i, op -> if ((op as? JsonObject)?.get("op") == JsonPrimitive("guard")) return Attempt.No(EditResult.Refused("invalid", "guard isn't an edit", "ops[$i].op")) }
         val r = engine.tryEdit(film, ops)
-        if (!r.ok) return refused(r)
-        allow(document, r)?.let { return it }
-        return save(r.film, revision(author, summary, ops, r.undo, requestId, r.revision), r.dirty)
+        if (!r.ok) return Attempt.No(refused(r))
+        allow(document, r)?.let { return Attempt.No(it) }
+        return Attempt.Yes(r)
     }
 
     /** Takes back [revisionId] and everything after it, as one new revision. Undoing that revision brings it all back. */

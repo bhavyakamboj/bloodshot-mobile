@@ -27,8 +27,19 @@ class EngineHome(private val ctx: Context, slot: String) {
     fun env(renderer: String = "libproject_render.so") = mapOf("HOME" to "$root/home", "TMPDIR" to "$tmp", "XDG_CACHE_HOME" to "$tmp",
         "PATH" to "$root/bin:/system/bin", "FONTCONFIG_FILE" to "$root/fonts.conf", "BLOODSHOT_PROJECT_RENDER" to File(libs, renderer).path)
 
+    /** Intel emulators run our ARM code through a translator and have no video encoder. */
+    val emulated = Build.SUPPORTED_ABIS.any { it.startsWith("x86") }
+
+    /** Runs FFmpeg or FFprobe in [dir] and gives its exit code and output. */
+    fun run(program: String, dir: File, vararg args: String): Pair<Int, String> {
+        val p = ProcessBuilder(File(libs, "lib$program.so").path, *args).directory(dir).redirectErrorStream(true).apply { environment().putAll(env()) }.start()
+        p.outputStream.close()
+        val text = p.inputStream.bufferedReader().readText()
+        return p.waitFor() to text
+    }
+
     /** Intel emulators find the programs only by a short name in the folder the engine works in. Phones don't need this. */
-    fun beside(film: File) { if (Build.SUPPORTED_ABIS.any { it.startsWith("x86") }) linkPrograms(film) }
+    fun beside(film: File) { if (emulated) linkPrograms(film) }
 
     // The library folder's path changes with every install, so links are remade each time.
     private fun linkPrograms(dir: File) = listOf("ffmpeg", "ffprobe").forEach {

@@ -1,7 +1,11 @@
 package studio.bloodshot.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -20,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -34,9 +39,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import studio.bloodshot.*
 import studio.bloodshot.R
+import studio.bloodshot.ai.handoff.Assistant
+import studio.bloodshot.ai.handoff.Reply
 import studio.bloodshot.core.document.*
 import studio.bloodshot.core.storage.Film
 import studio.bloodshot.core.storage.ProjectEntry
+import studio.bloodshot.export.Exporter
+import studio.bloodshot.export.RenderService
+import studio.bloodshot.export.RenderStatus
+import studio.bloodshot.handoff.HandoffLauncher
 import studio.bloodshot.render.worker.RenderFailed
 import java.time.Instant
 import java.time.ZoneId
@@ -52,7 +63,8 @@ private fun local(time: String) = Instant.parse(time).atZone(ZoneId.systemDefaul
 fun FilmsScreen(studio: Studio, open: (String) -> Unit) {
     var films by remember { mutableStateOf<List<ProjectEntry>?>(null) }
     var asking by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) { films = withContext(Dispatchers.IO) { studio.films.list() } }
+    val tick by studio.changed.collectAsState()
+    LaunchedEffect(tick) { films = withContext(Dispatchers.IO) { studio.films.list() } }
     Scaffold(topBar = { TopAppBar({ Text("Films") }) }, contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End),
         // A screen reader hears this button's icon, not its text.
         floatingActionButton = { ExtendedFloatingActionButton({ Text("New film") }, { Icon(painterResource(R.drawable.ic_add), "New film") }, { asking = true }) }) { pad ->
@@ -104,7 +116,7 @@ private fun NewFilm(studio: Studio, close: () -> Unit, made: (String) -> Unit) {
         })
 }
 
-private sealed interface Frame { object Drawing : Frame; class Ready(val image: ImageBitmap, val ms: Long) : Frame; class Failed(val why: String) : Frame }
+sealed interface Frame { object Drawing : Frame; class Ready(val image: ImageBitmap, val ms: Long) : Frame; class Failed(val why: String) : Frame }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,32 +133,45 @@ fun FilmScreen(studio: Studio, id: String, back: () -> Unit) {
 
 @Composable
 private fun FilmBody(studio: Studio, film: Film) {
-    val scope = rememberCoroutineScope()
-    var history by remember { mutableStateOf(film.log.revisions) }
-    var words by rememberSaveable { mutableStateOf<String?>(null) }
-    var saved by remember { mutableStateOf<String?>(null) }
-    var at by rememberSaveable { mutableIntStateOf(48) }
-    var dragged by remember { mutableFloatStateOf(48f) }
+    val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    val launcher = remember { HandoffLauncher(ctx, studio) }
+    val tick by studio.changed.collectAsState()
+    val history = remember(tick) { film.log.revisions }
+    val head = history.last().id
+    val length = remember(head) { film.length }; val rate = film.project.rate
+    var prompt by rememberSaveable { mutableStateOf("") }
+    var at by rememberSaveable { mutableIntStateOf(length / 2) }
+    var dragged by remember { mutableFloatStateOf(at.toFloat()) }
     var frame by remember { mutableStateOf<Frame>(Frame.Drawing) }
     var note by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val head = history.last().id
+    var busy by remember { mutableStateOf<String?>(null) }
+    var reply by remember { mutableStateOf<Reply?>(null) }
+    var asking by remember { mutableStateOf<Assistant?>(null) }
+    val now = at.coerceIn(0, (length - 1).coerceAtLeast(0))
 
-    LaunchedEffect(head) { saved = withContext(Dispatchers.IO) { studio.wordsOf(film) }; words = saved }
-    LaunchedEffect(head, at) {
+    LaunchedEffect(head, now) {
         frame = Frame.Drawing
-        frame = withContext(Dispatchers.IO) {
+        frame = if (length == 0) Frame.Failed("This film is empty. Ask for a first scene below.") else withContext(Dispatchers.IO) {
             val t0 = System.nanoTime()
-            runCatching { film.snapshot(head); studio.worker.still(film.dir, head, at, 1600, 1600) }.fold(
+            runCatching { film.snapshot(head); studio.still(film, head, now, 1600) }.fold(
                 { Frame.Ready(BitmapFactory.decodeByteArray(it, 0, it.size).asImageBitmap(), (System.nanoTime() - t0) / 1_000_000) },
                 { Frame.Failed(if (it is RenderFailed) "Drawing failed (${it.code}): ${it.message}" else "Drawing failed: ${it.message}") })
         }
     }
-    fun change(f: () -> EditResult) { busy = true; scope.launch {
-        val r = withContext(Dispatchers.IO) { runCatching(f) }
-        busy = false; history = film.log.revisions
-        note = r.fold({ if (it is EditResult.Refused) "Not changed: ${it.message}" else if (it is EditResult.Stale) "The film changed meanwhile. Try again." else null }, { "Not changed: ${it.message}" })
-    } }
+    fun work(what: String, f: suspend () -> String?) { busy = what; note = null; scope.launch { note = runCatching { f() }.getOrElse { it.message }; busy = null } }
+    fun send(app: Assistant) = work("Preparing the message") {
+        val m = withContext(Dispatchers.IO) { launcher.prepare(film, app, prompt) }
+        if (launcher.open(m)) { prompt = ""; null } else { launcher.copy(m.text); "${app.label} isn't installed or didn't open. The message is copied, so you can paste it into any assistant." }
+    }
+    fun ask(app: Assistant) { if (ctx.getSharedPreferences("handoff", 0).getBoolean(app.name, false)) send(app) else asking = app }
+
+    reply?.let { ReplyView(studio, it) { done -> reply = null; note = done }; return }
+    asking?.let { app ->
+        AlertDialog({ asking = null }, title = { Text("Send to ${app.label}?") },
+            text = { Text("This gives the ${app.label} app your request, the film's words and settings, and a picture with up to six frames. You still press send there. What happens to it afterwards follows ${app.label}'s own terms.") },
+            confirmButton = { Button({ asking = null; ctx.getSharedPreferences("handoff", 0).edit().putBoolean(app.name, true).apply(); send(app) }) { Text("Continue") } },
+            dismissButton = { TextButton({ asking = null }) { Text("Cancel") } })
+    }
 
     val picture: @Composable (Modifier) -> Unit = { m ->
         Column(m) {
@@ -155,39 +180,86 @@ private fun FilmBody(studio: Studio, film: Film) {
                 Box(Modifier.aspectRatio(c.width / c.height.toFloat(), c.height > c.width).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerLowest), Alignment.Center) {
                     when (val f = frame) {
                         is Frame.Drawing -> CircularProgressIndicator()
-                        is Frame.Ready -> Image(f.image, "Frame $at of the film", Modifier.fillMaxSize())
+                        is Frame.Ready -> Image(f.image, "Frame $now of the film", Modifier.fillMaxSize())
                         is Frame.Failed -> Text(f.why, Modifier.padding(16.dp).verticalScroll(rememberScrollState()), color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
                     }
                 }
             }
-            Slider(dragged, { dragged = it }, valueRange = 0f..95f, onValueChangeFinished = { at = dragged.toInt() }, modifier = Modifier.semantics { contentDescription = "Moment in the film" })
-            Text("%.1f of 4.0 seconds".format(dragged / 24) + ((frame as? Frame.Ready)?.let { "  ·  drawn on this device in %.1f s".format(it.ms / 1000f) } ?: ""),
+            if (length > 1) Slider(dragged.coerceIn(0f, length - 1f), { dragged = it }, valueRange = 0f..(length - 1f), onValueChangeFinished = { at = dragged.toInt() }, modifier = Modifier.semantics { contentDescription = "Moment in the film" })
+            Text("%.1f of %.1f seconds".format(dragged.coerceIn(0f, length.toFloat()) / rate, length / rate.toFloat()) + ((frame as? Frame.Ready)?.let { "  ·  drawn in %.1f s".format(it.ms / 1000f) } ?: ""),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     val side: @Composable (Modifier) -> Unit = { m ->
         LazyColumn(m, contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                OutlinedTextField(words ?: "", { words = it.take(200) }, Modifier.fillMaxWidth(), label = { Text("Words on screen") }, enabled = words != null)
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button({ val w = words!!.trim(); change { studio.changeWords(film, w) } }, enabled = !busy && !words.isNullOrBlank() && words != saved) { Text("Change") }
+                OutlinedTextField(prompt, { prompt = it.take(4000) }, Modifier.fillMaxWidth(), label = { Text("What should change?") }, minLines = 2, enabled = busy == null)
+                FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                    Button({ ask(Assistant.CLAUDE) }, enabled = busy == null && prompt.isNotBlank()) { Text("Send to Claude") }
+                    Box {
+                        var open by remember { mutableStateOf(false) }
+                        TextButton({ open = true }, enabled = busy == null && prompt.isNotBlank()) { Text("Other app") }
+                        DropdownMenu(open, { open = false }) {
+                            Assistant.entries.drop(1).forEach { a -> DropdownMenuItem({ Text(a.label) }, { open = false; ask(a) }) }
+                        }
+                    }
+                    OutlinedButton({ work("Reading the reply") {
+                        val text = launcher.paste()
+                        if (text.isBlank()) "Copy the assistant's reply first, then tap Paste reply." else { reply = withContext(Dispatchers.IO) { studio.replies.read(text, film.project.id) }; null }
+                    } }, enabled = busy == null) { Text("Paste reply") }
+                }
+                busy?.let { Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text(it) } }
+                note?.let { Text(it, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
+            }
+            item { VideoControls(film.project.id, head, length) }
+            item {
+                Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Text("History", style = MaterialTheme.typography.titleMedium)
                     // The first two entries made the film, so there is nothing before them to go back to.
-                    OutlinedButton({ change { film.undo(head, Ids.new(), "user") } }, enabled = !busy && history.size > 2) {
+                    TextButton({ work("Undoing") { withContext(Dispatchers.IO) { film.undo(head, Ids.new(), "user") }.let { (it as? EditResult.Refused)?.let { r -> "Not undone: ${r.message}" } } } }, enabled = busy == null && history.size > 2) {
                         Icon(painterResource(R.drawable.ic_undo), null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Undo")
                     }
                 }
-                note?.let { Text(it, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error) }
             }
-            item { Text("History", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
             items(history.asReversed(), key = { it.id }) { r ->
                 Column(Modifier.fillMaxWidth()) {
-                    Text(r.summary); Text(local(r.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(r.summary); Text((if (r.author.startsWith("ai:")) "By an assistant  ·  " else "") + local(r.createdAt), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
     }
     if (LocalWide.current) Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) { picture(Modifier.weight(1.8f).fillMaxHeight()); side(Modifier.weight(1f).fillMaxHeight()) }
-    else Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { picture(Modifier.weight(1f, false)); side(Modifier.weight(1f)) }
+    else Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) { picture(Modifier.weight(1f, false)); side(Modifier.weight(1.2f)) }
+}
+
+/** Makes the video and follows it, whatever screen the render was started from. */
+@Composable
+private fun VideoControls(film: String, head: String, length: Int) {
+    val ctx = LocalContext.current
+    val all by RenderService.state.collectAsState(); val s = all
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { RenderService.start(ctx, film) } // works without it, only silently
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (s != null && s.film == film) {
+            Text(RenderService.words(s) + if (s.step == RenderStatus.Step.DONE && s.revision != head) ". The film has changed since." else "", Modifier.semantics { if (!s.running) liveRegion = LiveRegionMode.Polite },
+                color = if (s.step == RenderStatus.Step.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+            if (s.running) LinearProgressIndicator({ s.done / s.total.toFloat() }, Modifier.fillMaxWidth().padding(vertical = 4.dp))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (s != null && s.film == film && s.running) {
+                if (s.step == RenderStatus.Step.DRAWING) OutlinedButton({ RenderService.tell(ctx, RenderService.PAUSE) }) { Text("Pause") }
+                if (s.step == RenderStatus.Step.PAUSED) OutlinedButton({ RenderService.tell(ctx, RenderService.RESUME) }) { Text("Resume") }
+                if (s.step != RenderStatus.Step.FINISHING) TextButton({ RenderService.tell(ctx, RenderService.CANCEL) }) { Text("Cancel") }
+            } else {
+                if (s?.saved != null && s.film == film) {
+                    Button({ runCatching { ctx.startActivity(Exporter.play(s.saved)) } }) { Text("Play video") }
+                    OutlinedButton({ ctx.startActivity(Exporter.share(s.saved)) }) { Text("Share") }
+                }
+                if (s?.saved == null || s.film != film || s.revision != head) FilledTonalButton({
+                    if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else RenderService.start(ctx, film)
+                }, enabled = length > 0 && s?.running != true) { Text(if (s?.running == true) "Another film is rendering" else "Make video") }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -197,7 +269,7 @@ fun SettingsScreen(studio: Studio) {
     Scaffold(topBar = { TopAppBar({ Text("Settings") }) }, contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             for ((k, v) in listOf("Version" to BuildConfig.VERSION_NAME, "Device" to "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}", "Film engine" to engine,
-                "Privacy" to "This version has no access to the internet. Films stay on this device and aren't backed up.")) Column {
+                "Privacy" to "This version has no access to the internet. Films stay on this device and aren't backed up. When you send a film to an assistant app, that app gets what you confirm.")) Column {
                 Text(k, style = MaterialTheme.typography.titleSmall); Text(v, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

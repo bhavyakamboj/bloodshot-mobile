@@ -1,0 +1,112 @@
+package studio.bloodshot.export
+
+import android.app.*
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import studio.bloodshot.MainActivity
+import studio.bloodshot.R
+import studio.bloodshot.StudioApp
+import studio.bloodshot.render.jobs.FilmRenderer
+import studio.bloodshot.render.worker.RenderFailed
+import kotlin.concurrent.thread
+
+/** The render in hand or the last one. [left]: seconds, once the speed is known. */
+data class RenderStatus(val film: String, val revision: String, val title: String, val step: Step, val done: Int = 0, val total: Int, val left: Int? = null, val saved: Uri? = null, val why: String? = null) {
+    enum class Step { DRAWING, PAUSED, FINISHING, DONE, FAILED, CANCELLED }
+    val running get() = step <= Step.FINISHING
+}
+
+/** Renders one film at a time to the gallery, also with the screen off. */
+class RenderService : Service() {
+    private var renderer: FilmRenderer? = null
+    override fun onBind(intent: Intent?) = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CHANNEL, "Rendering", NotificationManager.IMPORTANCE_LOW))
+        when (intent?.action) {
+            PAUSE -> renderer?.let { it.pause(); update { copy(step = RenderStatus.Step.PAUSED, left = null) } }
+            RESUME -> renderer?.let { it.resume(); update { copy(step = RenderStatus.Step.DRAWING) } }
+            CANCEL -> renderer?.cancel()
+            else -> if (intent != null && renderer == null) start(intent)
+        }
+        if (renderer == null) stopSelf()
+        return START_NOT_STICKY
+    }
+
+    private fun start(i: Intent) {
+        val id = i.getStringExtra("film")!!; val studio = (application as StudioApp).studio
+        val r = FilmRenderer(studio.home, studio.renderWorker); renderer = r
+        val film = studio.open(id); val revision = film.log.head.id; val frames = film.length
+        status.value = RenderStatus(id, revision, film.project.title, RenderStatus.Step.DRAWING, total = frames)
+        val n = notification(status.value!!)
+        if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
+        thread(name = "render") {
+            val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bloodshot:render").apply { acquire(6 * 3600_000L) }
+            try {
+                film.snapshot(revision)
+                var speed = 0f
+                val video = r.render(film.dir, revision, frames) { done, fps ->
+                    if (fps > 0) speed = fps
+                    update { copy(done = maxOf(this.done, done), left = if (speed > 0 && step == RenderStatus.Step.DRAWING) ((frames - done) / speed).toInt() + 1 else null) }
+                }
+                update { copy(step = RenderStatus.Step.FINISHING, done = frames, left = null) }
+                val uri = Exporter.save(this, video, film.project.title)
+                video.parentFile!!.deleteRecursively() // the gallery has it now
+                update { copy(step = RenderStatus.Step.DONE, saved = uri) }
+            } catch (e: Throwable) {
+                val stopped = (e as? RenderFailed)?.code == "cancelled"
+                update { copy(step = if (stopped) RenderStatus.Step.CANCELLED else RenderStatus.Step.FAILED, left = null, why = (e as? RenderFailed)?.let { x -> "${WHY[x.code] ?: "The renderer failed"} (${x.code}). ${x.message.orEmpty().take(300)}" } ?: e.message) }
+            } finally {
+                lock.release(); studio.renderWorker.trim(); studio.renderWorker.release() // gives the graphics memory back
+                renderer = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                status.value?.takeIf { it.step != RenderStatus.Step.CANCELLED }?.let { getSystemService(NotificationManager::class.java).notify(2, notification(it)) }
+                stopSelf()
+            }
+        }
+    }
+
+    private fun update(f: RenderStatus.() -> RenderStatus) {
+        val new = synchronized(status) { status.value!!.f().also { status.value = it } }
+        if (new.running) getSystemService(NotificationManager::class.java).notify(1, notification(new))
+    }
+
+    private fun notification(s: RenderStatus): Notification {
+        fun action(name: String, label: String) = Notification.Action.Builder(null, label,
+            PendingIntent.getService(this, name.hashCode(), Intent(this, RenderService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)).build()
+        val open = if (s.saved != null) Exporter.play(s.saved) else Intent(this, MainActivity::class.java)
+        val b = Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_film).setContentTitle(s.title).setContentText(words(s)).setOngoing(s.running).setOnlyAlertOnce(true).setAutoCancel(!s.running)
+            .setContentIntent(PendingIntent.getActivity(this, if (s.saved != null) 1 else 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        if (s.running) b.setProgress(s.total, s.done, false)
+        if (s.step == RenderStatus.Step.DRAWING) b.addAction(action(PAUSE, "Pause"))
+        if (s.step == RenderStatus.Step.PAUSED) b.addAction(action(RESUME, "Resume"))
+        if (s.running && s.step != RenderStatus.Step.FINISHING) b.addAction(action(CANCEL, "Cancel"))
+        return b.build()
+    }
+
+    companion object {
+        private const val CHANNEL = "render"
+        const val PAUSE = "pause"; const val RESUME = "resume"; const val CANCEL = "cancel"
+        private val status = MutableStateFlow<RenderStatus?>(null)
+        val state: StateFlow<RenderStatus?> = status
+        private val WHY = mapOf("gpu_lost" to "The graphics chip stopped responding", "encoder" to "The video encoder failed", "disk_full" to "There is no space left", "out_of_memory" to "There isn't enough memory", "missing_media" to "A file of the film is missing")
+
+        fun start(ctx: Context, film: String) { ctx.startForegroundService(Intent(ctx, RenderService::class.java).putExtra("film", film)) }
+        fun tell(ctx: Context, what: String) { ctx.startService(Intent(ctx, RenderService::class.java).setAction(what)) }
+
+        fun words(s: RenderStatus) = when (s.step) {
+            RenderStatus.Step.DRAWING -> "Rendering, ${100 * s.done / s.total}%" + (s.left?.let { if (it < 60) ", about $it seconds left" else ", about ${(it + 30) / 60} min left" } ?: "")
+            RenderStatus.Step.PAUSED -> "Paused at ${100 * s.done / s.total}%"
+            RenderStatus.Step.FINISHING -> "Saving to your gallery"
+            RenderStatus.Step.DONE -> "Saved to your gallery, in Movies/Bloodshot Studio"
+            RenderStatus.Step.FAILED -> s.why ?: "The render failed"
+            RenderStatus.Step.CANCELLED -> "Cancelled"
+        }
+    }
+}

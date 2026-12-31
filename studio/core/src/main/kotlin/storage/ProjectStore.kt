@@ -53,6 +53,10 @@ class Film internal constructor(val dir: File, val log: RevisionLog, project: Pr
         return f
     }
 
+    /** Saves a film that isn't part of the history, so that the director can see an edit before accepting it. [name] is the worker's name for it. */
+    @Synchronized
+    fun snapshot(name: String, film: JsonObject): File = File(dir, "revision-$name.json").also { it.replaceWith(film.toString()) }
+
     /** Shots whose frames changed go back to review, and clips that are gone leave their shots. */
     private fun settle(r: EditResult): EditResult {
         if (r is EditResult.Done && !r.repeated) {
@@ -71,7 +75,11 @@ class Film internal constructor(val dir: File, val log: RevisionLog, project: Pr
         changed(this)
     }
 
+    val length get() = length(log.document)
+
     companion object {
+        /** In frames. */
+        fun length(film: JsonObject) = film["clips"]?.jsonArray.orEmpty().maxOfOrNull { val c = it.jsonObject; c.getValue("at").jsonPrimitive.int + c.getValue("duration").jsonPrimitive.int } ?: 0
         internal val json = Json { prettyPrint = true; prettyPrintIndent = "  "; ignoreUnknownKeys = true }
         fun clips(film: JsonObject) = film["clips"]?.jsonArray.orEmpty().mapNotNullTo(LinkedHashSet()) { it.jsonObject["id"]?.jsonPrimitive?.content }
         /** Everything in a film that can be locked by name. */

@@ -72,7 +72,7 @@
 - [ ] T040 [US1] Build the player with shot strip, scrubbing and tap-to-direct selection in studio/app/src/main/kotlin/ui/studio/PlayerPane.kt (FR-004)
 - [ ] T041 [US1] Add shot, layer and brand locks to the shot strip in studio/app/src/main/kotlin/ui/studio/LockControls.kt (FR-005)
 - [ ] T042 [US1] Implement stills, drafts and finals with separate estimates in studio/render/src/main/kotlin/jobs/RenderManager.kt (FR-018, FR-020)
-- [ ] T043 [US1] Implement export to the gallery and sharing for one format per project in studio/app/src/main/kotlin/export/Exporter.kt (FR-023)
+- [x] T043 [US1] Implement export to the gallery and sharing for one format per project in studio/app/src/main/kotlin/export/Exporter.kt (FR-023)
 - [ ] T044 [P] [US1] Create the 30-request and 40-revision evaluation sets and scorer in evals/ (SC-002, SC-003)
 
 **Checkpoint**: A film can be made, revised and exported from prompts alone.
@@ -101,11 +101,11 @@
 
 **Independent Test**: quickstart M1 step 5.
 
-- [ ] T054 [P] [US3] Write contract tests for contracts/film-packet.md, using real replies saved in spike S5, in studio/ai/src/test/kotlin/handoff/FilmPacketTest.kt
-- [ ] T055 [US3] Implement the packet builder with per-app limits in studio/ai/src/main/kotlin/handoff/PacketBuilder.kt (FR-012)
-- [ ] T056 [US3] Implement reply parsing, repeat and stale checks, and correction messages in studio/ai/src/main/kotlin/handoff/ReplyImporter.kt (FR-012)
-- [ ] T057 [US3] Implement app detection, targeted share and copy fallback in studio/app/src/main/kotlin/handoff/HandoffLauncher.kt (FR-012)
-- [ ] T058 [US3] Build the reply preview with change list and still in studio/app/src/main/kotlin/handoff/ReplyActivity.kt
+- [x] T054 [P] [US3] Write contract tests for contracts/film-packet.md, using real replies saved in spike S5, in studio/ai/src/test/kotlin/handoff/FilmPacketTest.kt
+- [x] T055 [US3] Implement the packet builder with per-app limits in studio/ai/src/main/kotlin/handoff/PacketBuilder.kt (FR-012)
+- [x] T056 [US3] Implement reply parsing, repeat and stale checks, and correction messages in studio/ai/src/main/kotlin/handoff/ReplyImporter.kt (FR-012)
+- [x] T057 [US3] Implement app detection, targeted share and copy fallback in studio/app/src/main/kotlin/handoff/HandoffLauncher.kt (FR-012)
+- [x] T058 [US3] Build the reply preview with change list and still in studio/app/src/main/kotlin/handoff/ReplyActivity.kt
 
 **Checkpoint**: A film can be made and revised with only the Claude, ChatGPT or Gemini app.
 

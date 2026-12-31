@@ -14,6 +14,7 @@ import studio.bloodshot.core.security.Redactor
 import studio.bloodshot.core.security.SecretStore
 import studio.bloodshot.data.DeviceKey
 import studio.bloodshot.data.RoomIndex
+import studio.bloodshot.render.jobs.FilmRenderer
 import studio.bloodshot.render.worker.RenderFailed
 import java.io.File
 import kotlin.concurrent.thread
@@ -73,6 +74,17 @@ class DeviceTest {
         until { frames > 0 }; val old = renderer()!!; Process.killProcess(old); u.join(60_000); assertEquals("gpu_lost", code)
         assertTrue(s.worker.still(f.dir, rev, 0, 64, 64).isNotEmpty()); assertNotEquals(old, renderer())
         s.films.delete(f.project.id)
+    }
+
+    @Test fun aWholeFilmBecomesOneVideo() {
+        val f = s.create("Video", Canvas(1080, 1080)); val n = 264 // two pieces
+        val longer = kotlinx.serialization.json.Json.parseToJsonElement("""[{"op":"set","id":"backdrop-1","fields":{"duration":$n}},{"op":"set","id":"title-1","fields":{"duration":$n}}]""")
+        f.edit(f.log.head.id, "longer", "user", "Longer", longer as kotlinx.serialization.json.JsonArray)
+        val rev = f.log.head.id; f.snapshot(rev); val seen = ArrayList<Int>()
+        val video = FilmRenderer(s.home, s.renderWorker).render(f.dir, rev, n) { done, _ -> seen += done }
+        assertTrue(video.length() > 0); assertEquals(n, seen.last()); assertEquals(seen.sorted(), seen)
+        assertEquals(setOf(video.name, "pieces.txt"), video.parentFile!!.list()!!.toSet())
+        s.renderWorker.trim(); s.films.delete(f.project.id)
     }
 
     private companion object { const val FRAMES = 2400 }

@@ -79,6 +79,21 @@ class StudioTools(private val gate: Gatekeeper, private val engine: FilmEngine, 
         ToolReply(e.json())
     }
 
+    sealed interface Preview {
+        class Ready(val before: JsonObject, val after: JsonObject, val changes: JsonObject, val dirty: List<IntRange>) : Preview
+        class Refused(val error: ToolError) : Preview
+    }
+
+    /** Runs an AI's edit through every check of `apply_edits` against the film as it is now, and saves nothing. */
+    fun preview(caller: Caller, ops: JsonArray): Preview = try {
+        val args = buildJsonObject { put("base", film.log.head.id); put("requestId", "preview"); put("summary", "Preview"); put("ops", ops) }
+        gate.admit(caller, "apply_edits", args)
+        when (val t = film.log.attempt(gate.operations(caller, ops)) { before, r -> gate.allow(before, r.film, r.dirty) }) {
+            is RevisionLog.Attempt.Yes -> Preview.Ready(film.log.document, t.reply.film, t.reply.changes, t.reply.dirty)
+            is RevisionLog.Attempt.No -> { settle(t.why); error("a refusal always throws") }
+        }
+    } catch (e: ToolError) { Preview.Refused(e) }
+
     private fun project(full: Boolean) = film.project.let { p ->
         val doc = film.log.document
         reply {
@@ -192,7 +207,7 @@ class StudioTools(private val gate: Gatekeeper, private val engine: FilmEngine, 
     }
 
     private fun unknown(at: String) = ToolError(Code.INVALID_OP, "there is no such $at", at)
-    private fun length(film: JsonObject) = film["clips"]!!.jsonArray.maxOfOrNull { val c = it.jsonObject; c.getValue("at").jsonPrimitive.int + c.getValue("duration").jsonPrimitive.int } ?: 0
+    private fun length(film: JsonObject) = Film.length(film)
     private fun reply(build: JsonObjectBuilder.() -> Unit) = ToolReply(buildJsonObject { put("ok", true); build() })
     private fun JsonObject.text(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
 
