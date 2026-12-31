@@ -24,7 +24,7 @@ graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 | S2 | Which drawing uses the GPU, and is it correct and faster? | On the Galaxy, all films rendered completely at 1080p, 22 to 43 fps with the hardware encoder. All their drawing needs Vulkan: the engine's two other modes (`linear`, `ffmpeg`) refuse all three films, so there is no slower path to compare with | OnePlus Pad 3 |
 | S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | Yes on the Galaxy: 170 films in 20.1 minutes, none failed | OnePlus Pad 3 |
 | S4 | Do separately encoded segments join cleanly? | Yes on the Galaxy, H.264 and HEVC: 96 of 96 frames, no dip in quality at the join, sound and picture both 4.000 s | OnePlus Pad 3 |
-| S5 | Do Claude, ChatGPT and Gemini accept our film packets? | No result | 10 tries per app, by hand |
+| S5 | Do Claude, ChatGPT and Gemini accept our film packets? | 1 of 1 so far: Claude's reply was accepted and drawn, with the title changed. It was shared into a project chat, not a new chat | 2 more for Claude in a new chat, 3 each for ChatGPT and Gemini, by hand. The plan asked for 10 per app |
 
 ## Galaxy S24 FE, quick test
 
