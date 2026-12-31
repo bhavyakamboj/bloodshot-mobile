@@ -46,7 +46,7 @@ echo "  objects: $ok built, $bad failed (log: $DIR/compile-sim.log)"
 echo "== 5. Link check (lists undefined symbols; does not run anything)"
 objs=("$DIR"/obj/*.o "$DIR/out/libbloodshot_ios-sim-arm64.a")
 xcrun clang -dynamiclib -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -o "$DIR/out/libbloodshot_mac_port_sim.dylib" "${objs[@]}" \
-  -framework Foundation -framework Metal -framework MetalKit -framework CoreText -framework CoreGraphics \
+  -framework Foundation -framework UIKit -framework QuartzCore -framework Metal -framework MetalKit -framework CoreText -framework CoreGraphics \
   -framework ImageIO -framework VideoToolbox -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface \
   -framework Accelerate -framework UniformTypeIdentifiers -lz > "$DIR/link.log" 2>&1
 echo "  link exit $? (log: $DIR/link.log)"

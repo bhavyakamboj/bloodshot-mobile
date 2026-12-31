@@ -82,6 +82,9 @@ SHIM_SESSION = ("#include <TargetConditionals.h>\n#if !TARGET_OS_OSX\n"
                 "#define kCGSessionLoginDoneKey CFSTR(\"kCGSessionLoginDoneKey\")\n#endif\n")
 SHIM_FONT = ("#include <TargetConditionals.h>\n#if !TARGET_OS_OSX\n"
              "#define kCTFontCollectionDisallowAutoActivationOption CFSTR(\"kCTFontCollectionDisallowAutoActivationOption\")\n#endif\n")
-n = "avwriter_slots_mac.m"; t = load(n); save(n, SHIM_SESSION + t)
-n = "project_os_mac.m"; t = load(n); save(n, SHIM_FONT + t)
+def load_out(name):  # shims go on top of the edits already written, not on a fresh copy
+    with open(os.path.join(out, name), encoding="utf-8") as f:
+        return f.read()
+n = "avwriter_slots_mac.m"; save(n, SHIM_SESSION + load_out(n))
+n = "project_os_mac.m"; save(n, SHIM_FONT + load_out(n))
 print("ok:", out)
