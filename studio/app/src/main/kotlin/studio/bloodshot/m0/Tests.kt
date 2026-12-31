@@ -55,7 +55,7 @@ class Tests(private val ctx: Context) {
             val results = arrayOfNulls<Engine.Result>(2)
             parts.mapIndexed { i, (a, b) -> thread {
                 results[i] = e.ffmpeg("-loglevel", "warning", "-f", "lavfi", "-i", src, "-vf", "trim=start_frame=$a:end_frame=$b,setpts=PTS-STARTPTS,format=nv12",
-                    "-c:v", "${codec}_mediacodec", "-b:v", "16M", "-g", "24", File(e.out, "$codec-$i.mp4").path)
+                    "-c:v", "${codec}_mediacodec", "-b:v", "16M", "-g", "24", File(e.out, "$codec-$i.mp4").path, timeoutS = 90)
             } }.forEach { it.join() }
             val bad = results.firstOrNull { it?.ok != true }
             if (bad != null || results.any { it == null }) {

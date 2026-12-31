@@ -26,10 +26,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 31, mode: quick }
-          - { api: 34, mode: quick }
-          - { api: 36, mode: quick }
-          - { api: 36, mode: long }
+          # Emulator driver faults, not app faults: 31 reports a zero maximum buffer size, and 34
+          # crashes in libEGL_emulation as a program exits. There, only the app itself is judged.
+          - { api: 31, mode: quick, render: "no" }
+          - { api: 34, mode: quick, render: "no" }
+          - { api: 35, mode: quick, render: "yes" }
+          - { api: 36, mode: quick, render: "yes" }
+          - { api: 36, mode: long, render: "yes" }
     steps:
       - uses: actions/checkout@v4
       - name: Get the newest test app
@@ -55,6 +58,7 @@ jobs:
           timeout 420 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do kill -0 $EMU || exit 1; sleep 3; done' || { tail -30 out/emulator.log; exit 1; }
           adb shell input keyevent 82; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
       - name: Test the app
+        env: { RENDER: "${{ matrix.render }}" }
         run: bash verification/studio/m0/emulator-test.sh app/bloodshot-m0-test.apk out ${{ matrix.mode }}
       - uses: actions/upload-artifact@v4
         if: always()
