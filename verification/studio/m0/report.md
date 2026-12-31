@@ -1,8 +1,19 @@
 # M0 feasibility report (T015)
 
-**Draft, 31 December 2026. No go or no-go yet.** The quick test has run on the Galaxy S24 FE. Still
-missing: the 20-minute test, and the assistant apps (S5). The OnePlus Pad 3 isn't available, so nothing
-here covers it.
+**31 December 2026. Provisional recommendation: go, for the Galaxy S24 FE.** The final one waits for the
+assistant app tests (S5). The owner decides; nothing after T015 starts without that.
+
+Why go: on the Galaxy the engine runs inside an ordinary app without Termux, draws all three sample films
+correctly, uses the hardware encoder, joins segments cleanly, and rendered for 20 minutes with the screen
+off without a failure.
+
+Conditions:
+
+1. **OnePlus Pad 3: untested, because it isn't available.** It has a Qualcomm GPU, and the Galaxy has
+   Samsung's. Results on one say little about the other. Run the quick test there before promising support.
+2. **S5 is still open.** If the assistant apps do badly, the plan's fallback is the clipboard and smaller
+   packets. That changes the no-key route, not the engine.
+3. **Reword SC-006.** It compares with a software render, which this engine doesn't have.
 
 "Test system" below means Google's Android 16 system files running on an ARM server with software
 graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
@@ -11,7 +22,7 @@ graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 |---|---|---|---|
 | S1 | Does the timeline tool build and run from an ordinary app? | Yes on the Galaxy S24 FE: all three sample films draw. All three stills match their references | OnePlus Pad 3 |
 | S2 | Which drawing uses the GPU, and is it correct and faster? | On the Galaxy, all films rendered completely at 1080p, 22 to 43 fps with the hardware encoder. All their drawing needs Vulkan: the engine's two other modes (`linear`, `ffmpeg`) refuse all three films, so there is no slower path to compare with | OnePlus Pad 3 |
-| S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | On the Galaxy, all three films render inside the app, 20 to 47 fps | The 20-minute test on both devices |
+| S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | Yes on the Galaxy: 170 films in 20.1 minutes, none failed | OnePlus Pad 3 |
 | S4 | Do separately encoded segments join cleanly? | Yes on the Galaxy, H.264 and HEVC: 96 of 96 frames, no dip in quality at the join, sound and picture both 4.000 s | OnePlus Pad 3 |
 | S5 | Do Claude, ChatGPT and Gemini accept our film packets? | No result | 10 tries per app, by hand |
 
@@ -28,7 +39,7 @@ at 1920x1080 per film. Times include starting the engine.
 
 - A still took 1.0 to 1.2 s (target SC-004: 3 s).
 - Target SC-005 is 10 s of film within 60 s, which needs 4 fps. These short films ran at 5 times that
-  or more. Longer films and a warm phone are not measured yet.
+  or more, and 3 times that in the 20-minute test below.
 - Target SC-006, twice as fast as a software render, can't be measured as written, because the engine has
   no software drawing for these films. It needs a new wording at the T015 gate.
 
@@ -42,10 +53,26 @@ alone scores 0.949. The app now uses PSNR.
 
 ## Galaxy S24 FE, 20-minute test
 
-The first try, with app `m0-55b833a`, stopped after 11 to 20 films. The likely cause is a leak: every film
-drawn inside the app left about 140 MB behind, 3.6 GB after 25 films on the test system. The engine
-keeps its graphics device per thread, and the app used a new thread for each film. Since `cbd3f9c` it
-reuses one, and the test system holds 288 MB after both 5 and 25 films. The phone test has to be repeated.
+App `m0-cbd3f9c`, battery use reported as set to unrestricted, the particle film drawn inside the app over and
+over with the hardware encoder. **Passed.**
+
+| | |
+|---|---|
+| Films | 170 in 20.1 minutes, 0 failed |
+| Screen off | for 95% of the films |
+| Speed | 14.5 fps on average; 15.4 over the first five films, 14.1 over the last five |
+| App memory | 152 to 172 MB, plus 266 MB for graphics, not growing |
+| Battery temperature | 28.0 to 30.3 °C, no heat warning from Android |
+
+- With the screen off it runs at about 12 fps most of the time, against 20 or more with the screen on. The
+  likely cause is Android lowering clock speeds; not checked. It is still 3 times what SC-005 needs.
+- This is many 4-second films, not one long film. SC-007 (a 60-second film) is not measured. At 12 to 14
+  fps it would take about 1.7 to 2 minutes (an estimate).
+- Whether it also passes without the battery setting is not known. The app should ask for it.
+
+An earlier try with app `m0-55b833a` stopped early. The likely cause was a leak: every film drawn inside
+the app left about 140 MB behind, 3.6 GB after 25 films on the test system. The engine keeps its graphics
+device per thread, and the app used a new thread for each film. Since `cbd3f9c` it reuses one.
 
 ## Drawing on the test system
 
