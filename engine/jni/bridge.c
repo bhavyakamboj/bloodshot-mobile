@@ -1,9 +1,11 @@
 // T007: runs the timeline tool and renderer inside an Android app's own process.
 // Kotlin side: package studio.bloodshot.engine; object Native {
 //   external fun run(tool: Int, args: Array<String>, out: String): Int   // 0 timeline tool, 1 renderer
-//   external fun serve(name: String): Boolean }
+//   external fun serve(name: String): Boolean
+//   external fun setenv(name: String, value: String) }
 // What a run prints goes to the file `out`. Set PATH, TMPDIR and BLOODSHOT_PROJECT_RENDER with
-// android.system.Os.setenv first. The timeline tool starts its renderer as a program; point it at
+// setenv first. (An Intel emulator gives ARM code its own environment, which Os.setenv doesn't reach.)
+// The timeline tool starts its renderer as a program; point it at
 // render-client and call serve(BLOODSHOT_RENDER_SOCKET) to draw in this process instead. FFmpeg
 // still runs as a program of its own.
 #include <fcntl.h>
@@ -130,6 +132,14 @@ JNIEXPORT jboolean JNICALL Java_studio_bloodshot_engine_Native_serve(JNIEnv *env
     int ok = bs_serve(n);
     (*env)->ReleaseStringUTFChars(env, name, n);
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_studio_bloodshot_engine_Native_setenv(JNIEnv *env, jobject self, jstring name, jstring value) {
+    (void)self;
+    const char *n = (*env)->GetStringUTFChars(env, name, NULL), *v = n ? (*env)->GetStringUTFChars(env, value, NULL) : NULL;
+    if (v) setenv(n, v, 1);
+    if (v) (*env)->ReleaseStringUTFChars(env, value, v);
+    if (n) (*env)->ReleaseStringUTFChars(env, name, n);
 }
 
 JNIEXPORT jint JNICALL Java_studio_bloodshot_engine_Native_run(JNIEnv *env, jobject self, jint tool, jobjectArray args, jstring out) {

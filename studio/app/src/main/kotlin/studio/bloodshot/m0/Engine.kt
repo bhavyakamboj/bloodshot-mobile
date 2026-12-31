@@ -68,7 +68,7 @@ class Engine(private val ctx: Context) {
 
     /** The engine can't be stopped from here, so there is no time limit. */
     private fun runInApp(args: List<String>): Result {
-        for ((k, v) in env("librender_client.so") + mapOf("BLOODSHOT_RENDER_SOCKET" to SOCKET, "BLOODSHOT_CWD" to films.path)) Os.setenv(k, v, true)
+        for ((k, v) in env("librender_client.so") + mapOf("BLOODSHOT_RENDER_SOCKET" to SOCKET, "BLOODSHOT_CWD" to films.path)) Native.setenv(k, v)
         if (!serving) serving = Native.serve(SOCKET)
         val log = File(root, "tmp/in-app.txt")
         val cpu = CpuMeter(self = true)

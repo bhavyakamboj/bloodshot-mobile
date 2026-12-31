@@ -92,4 +92,13 @@ if sys.argv[2]=='quick':
         if not any(o['name'].startswith('S3 film '+f) for o in rows): print('FAIL missing: S3 film',f); bad+=1
 print(len(rows),'checks,',bad,'failed'); sys.exit(1 if bad or not rows else 0)
 PY
+# A still that misses its reference is worth seeing: put reference, result and difference side by side
+# in the log, as text (base64 -d turns it back into a picture).
+for f in $(python3 -I -c 'import json,sys;[print(o["name"].split()[2]) for o in json.load(open(sys.argv[1])).get("quick",[]) if o["name"].startswith("S1 still") and not o["ok"]]' "$OUT/report.json" 2>/dev/null); do
+  adb exec-out run-as $PKG cat "files/m0/out/$f.png" > "$OUT/$f-got.png"; ref="$(dirname "$0")/../../../engine/golden/$f-f48.png"
+  command -v ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+  ffmpeg -v error -y -i "$ref" -i "$OUT/$f-got.png" -lavfi '[0]format=gbrp,split[a][x];[1]format=gbrp,split[b][y];[x][y]blend=all_mode=difference,lutrgb=r=val*8:g=val*8:b=val*8[d];[a][b][d]hstack=3,scale=1920:-2' -q:v 5 "$OUT/$f-compare.jpg" &&
+    { echo "== picture $f-compare.jpg"; base64 "$OUT/$f-compare.jpg"; echo "== end"; }
+  ffmpeg -v info -i "$ref" -i "$OUT/$f-got.png" -lavfi 'ssim;[0][1]psnr' -f null - 2>&1 | grep -E 'SSIM|PSNR'
+done
 exit $fail

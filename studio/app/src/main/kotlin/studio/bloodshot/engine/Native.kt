@@ -9,4 +9,7 @@ object Native {
 
     /** Draws in this process whenever render-client asks through the socket [name]. */
     external fun serve(name: String): Boolean
+
+    /** Sets an environment variable for the engine. Os.setenv doesn't reach ARM code in an Intel emulator. */
+    external fun setenv(name: String, value: String)
 }
