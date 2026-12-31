@@ -1,0 +1,75 @@
+package studio.bloodshot
+
+import android.app.ActivityManager
+import android.graphics.BitmapFactory
+import android.os.Bundle
+import android.os.Process
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import studio.bloodshot.core.document.*
+import studio.bloodshot.core.security.Redactor
+import studio.bloodshot.core.security.SecretStore
+import studio.bloodshot.data.DeviceKey
+import studio.bloodshot.data.RoomIndex
+import studio.bloodshot.render.worker.RenderFailed
+import java.io.File
+import kotlin.concurrent.thread
+
+/** What only a real Android system can show: the Keystore, Room, and the worker process. Drawing is slow on an emulator, so films stay tiny. */
+@RunWith(AndroidJUnit4::class)
+class DeviceTest {
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as StudioApp
+    private val s = app.studio
+    private fun renderer() = app.getSystemService(ActivityManager::class.java).runningAppProcesses.orEmpty().firstOrNull { it.processName.endsWith(":render0") }?.pid
+    private fun failure(f: () -> Unit) = try { f(); null } catch (e: RenderFailed) { e.code }
+
+    @Test fun keysAreSavedWithTheDevicesKey() {
+        val f = File(app.noBackupFilesDir, "test-secrets.json").apply { delete() }
+        fun store() = SecretStore(f, DeviceKey::get, Redactor())
+        store().put("c1", studio.bloodshot.core.security.Secret("my-private-key-123"))
+        assertEquals("my-private-key-123", store().get("c1")!!.reveal()); assertFalse(f.readText().contains("private"))
+        assertNull(DeviceKey.get().encoded) // the key itself can't be read
+        f.delete()
+    }
+
+    @Test fun theListIsTheSameAfterRebuilding() {
+        val f = s.create("Listed", Canvas(1080, 1080))
+        val before = s.films.list(); assertTrue(before.any { it.id == f.project.id && it.shots == 1 })
+        assertEquals(emptyMap<String, String>(), s.films.rebuild()); assertEquals(before, s.films.list())
+        RoomIndex.open(app).remove(f.project.id); s.films.rebuild(); assertEquals(before, s.films.list())
+        s.films.delete(f.project.id); assertTrue(s.films.list().none { it.id == f.project.id })
+    }
+
+    @Test fun aWorkerDrawsAndADeadWorkerIsReportedAndReplaced() {
+        val f = s.create("Drawn", Canvas(1920, 1080)); val rev = f.log.head.id; f.snapshot(rev)
+        val png = s.worker.still(f.dir, rev, 48, 480, 480); val b = BitmapFactory.decodeByteArray(png, 0, png.size)
+        assertEquals(480 to 270, b.width to b.height)
+        assertTrue("white words on a dark background", (0 until 480).any { x -> (0 until 270).any { y -> b.getPixel(x, y) and 0xFFFFFF > 0xF0F0F0 } })
+        assertNotEquals(Process.myPid(), renderer())
+        assertEquals("engine", failure { s.worker.still(f.dir, "nope", 0) })
+        assertEquals("engine", failure { s.worker.still(File("/data/local/tmp"), rev, 0) })
+
+        val spec = Bundle().apply { putString("codec", "prores") }; val job = Ids.new()
+        val seg = s.worker.segment(f.dir, rev, job, 0, 0, 3, spec)
+        assertEquals(3, seg.frames); assertTrue(seg.file.length() > 0 && seg.sha256.length == 64)
+        assertEquals(listOf(seg.file.name), seg.file.parentFile!!.list()!!.toList()) // nothing unfinished is left
+
+        // Paused, a render stays alive and makes no progress; cancelled, it ends with that reason.
+        var frames = 0; var code: String? = null
+        val t = thread { code = failure { s.worker.segment(f.dir, rev, job, 1, 0, 96, spec) { n, _ -> frames = n } } }
+        until { frames > 0 }; s.worker.pause(); Thread.sleep(15_000); val at = frames; Thread.sleep(15_000)
+        assertEquals("frames while paused", at, frames); assertTrue(t.isAlive)
+        s.worker.resume(); until { frames > at }; s.worker.cancel(); t.join(60_000); assertEquals("cancelled", code)
+
+        frames = 0; code = null
+        val u = thread { code = failure { s.worker.segment(f.dir, rev, job, 2, 0, 96, spec) { n, _ -> frames = n } } }
+        until { frames > 0 }; val old = renderer()!!; Process.killProcess(old); u.join(60_000); assertEquals("gpu_lost", code)
+        assertTrue(s.worker.still(f.dir, rev, 0, 64, 64).isNotEmpty()); assertNotEquals(old, renderer())
+        s.films.delete(f.project.id)
+    }
+
+    private fun until(what: () -> Boolean) { val end = System.nanoTime() + 240_000_000_000; while (!what()) { check(System.nanoTime() < end) { "took too long" }; Thread.sleep(200) } }
+}

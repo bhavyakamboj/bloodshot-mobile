@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Each worker has its own process, so a graphics crash ends the worker and not the studio. -->
+    <application>
+        <service android:name=".worker.RenderWorker0" android:process=":render0" android:exported="false" />
+        <service android:name=".worker.RenderWorker1" android:process=":render1" android:exported="false" />
+        <service android:name=".worker.RenderWorker2" android:process=":render2" android:exported="false" />
+        <service android:name=".worker.RenderWorker3" android:process=":render3" android:exported="false" />
+    </application>
+</manifest>

@@ -36,19 +36,19 @@
 - [ ] T013 Test joining parallel MediaCodec segments, frame count and audio sync in studio/render/src/main/kotlin/join/SegmentJoiner.kt (spike S4)
 - [ ] T014 [P] Test film packets by hand in the Claude, ChatGPT and Gemini apps and record limits and success rates in verification/studio/m0/handoff.md (spike S5)
 - [ ] T015 **Gate**: write device results and a go/no-go recommendation in verification/studio/m0/report.md, update targets in specs/001-android-film-studio/spec.md, and wait for the owner
-- [ ] T016 [P] Write JSON Schemas for data-model.md entities and studio tools in studio/core/src/main/resources/schemas/
-- [ ] T017 Implement `Project`, covering data-model.md `Project.title`, `Project.rate`, `Project.canvas`, `Project.headRevision`, `Project.locks` and `Project.spendLimit`, in studio/core/src/main/kotlin/document/Project.kt
-- [ ] T018 [P] Implement `Shot`, covering data-model.md `Shot.order`, `Shot.intent`, `Shot.framing`, `Shot.movement`, `Shot.sound`, `Shot.continuity`, `Shot.duration`, `Shot.source`, `Shot.clipIds`, `Shot.selectedTakeId` and `Shot.status`, in studio/core/src/main/kotlin/document/Shot.kt
-- [ ] T019 [P] Implement `Take`, covering data-model.md `Take.origin` and `Take.provenance`, in studio/core/src/main/kotlin/document/Take.kt
-- [ ] T020 Write revision tests for stale base, repeated request, atomic failure and undo in studio/core/src/test/kotlin/document/RevisionLogTest.kt
-- [ ] T021 Implement the revision log, covering data-model.md `Revision.parentId`, `Revision.author`, `Revision.summary`, `Revision.ops`, `Revision.undoOps` and `Revision.requestId`, in studio/core/src/main/kotlin/document/RevisionLog.kt
-- [ ] T022 Implement project folders, atomic saves and the rebuildable Room index in studio/core/src/main/kotlin/storage/ProjectStore.kt
-- [ ] T023 [P] Implement the encrypted secret store with log redaction in studio/core/src/main/kotlin/security/SecretStore.kt
-- [ ] T024 Write contract tests for every tool, error code and rule in contracts/studio-tools.md in studio/core/src/test/kotlin/tools/StudioToolsContractTest.kt
-- [ ] T025 Implement the gatekeeper (schema, capability, locks, limits, confirmations) in studio/core/src/main/kotlin/tools/Gatekeeper.kt
-- [ ] T026 Implement the shared studio tools in studio/core/src/main/kotlin/tools/StudioTools.kt
-- [ ] T027 [P] Implement the AIDL interface from contracts/render-worker.md in studio/render/src/main/aidl/IRenderWorker.aidl and studio/render/src/main/kotlin/worker/RenderWorkerService.kt
-- [ ] T028 [P] Build the theme, navigation and adaptive phone/tablet scaffold in studio/app/src/main/kotlin/ui/StudioScaffold.kt (FR-035)
+- [x] T016 [P] Write JSON Schemas for data-model.md entities and studio tools in studio/core/src/main/resources/schemas/
+- [x] T017 Implement `Project`, covering data-model.md `Project.title`, `Project.rate`, `Project.canvas`, `Project.headRevision`, `Project.locks` and `Project.spendLimit`, in studio/core/src/main/kotlin/document/Project.kt
+- [x] T018 [P] Implement `Shot`, covering data-model.md `Shot.order`, `Shot.intent`, `Shot.framing`, `Shot.movement`, `Shot.sound`, `Shot.continuity`, `Shot.duration`, `Shot.source`, `Shot.clipIds`, `Shot.selectedTakeId` and `Shot.status`, in studio/core/src/main/kotlin/document/Shot.kt
+- [x] T019 [P] Implement `Take`, covering data-model.md `Take.origin` and `Take.provenance`, in studio/core/src/main/kotlin/document/Take.kt
+- [x] T020 Write revision tests for stale base, repeated request, atomic failure and undo in studio/core/src/test/kotlin/document/RevisionLogTest.kt
+- [x] T021 Implement the revision log, covering data-model.md `Revision.parentId`, `Revision.author`, `Revision.summary`, `Revision.ops`, `Revision.undoOps` and `Revision.requestId`, in studio/core/src/main/kotlin/document/RevisionLog.kt
+- [x] T022 Implement project folders, atomic saves and the rebuildable Room index in studio/core/src/main/kotlin/storage/ProjectStore.kt
+- [x] T023 [P] Implement the encrypted secret store with log redaction in studio/core/src/main/kotlin/security/SecretStore.kt
+- [x] T024 Write contract tests for every tool, error code and rule in contracts/studio-tools.md in studio/core/src/test/kotlin/tools/StudioToolsContractTest.kt
+- [x] T025 Implement the gatekeeper (schema, capability, locks, limits, confirmations) in studio/core/src/main/kotlin/tools/Gatekeeper.kt
+- [x] T026 Implement the shared studio tools in studio/core/src/main/kotlin/tools/StudioTools.kt
+- [x] T027 [P] Implement the AIDL interface from contracts/render-worker.md in studio/render/src/main/aidl/IRenderWorker.aidl and studio/render/src/main/kotlin/worker/RenderWorkerService.kt
+- [x] T028 [P] Build the theme, navigation and adaptive phone/tablet scaffold in studio/app/src/main/kotlin/ui/StudioScaffold.kt (FR-035)
 
 **Checkpoint**: Three samples render correctly on both devices, the owner has approved M0, and the shared tools pass their contract tests.
 

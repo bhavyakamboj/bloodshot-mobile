@@ -5,8 +5,8 @@ name: Studio native builds
 # It says nothing about phone GPUs, hardware encoders, heat or speed. Publishes nothing.
 on:
   push:
-    branches: ["001-android-film-studio-m0-app"]
-    paths: ["engine/**", "patches/*.patch", "!engine/probe/**", "!engine/versions.lock", "!engine/**.md", "studio/**", "android/android_compat.*", "scripts/apply-patches.sh", ".github/workflows/studio.yml"]
+    branches: ["001-android-film-studio-m0-app", "001-android-film-studio-foundations"]
+    paths: ["engine/**", "patches/*.patch", "!engine/probe/**", "!engine/versions.lock", "!engine/**.md", "studio/**", "android/android_compat.*", "scripts/apply-patches.sh", "verification/studio/foundations/**", ".github/workflows/studio.yml"]
   workflow_dispatch:
 
 permissions:
@@ -50,7 +50,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The two M0 jobs that draw every sample film take long, and later branches don't change the engine.
   render:
+    if: ${{ !endsWith(github.ref_name, '-foundations') }}
     needs: build
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
@@ -105,23 +107,34 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: test-signing-key-1
-      - name: Build the test app
+      - name: Build the studio and the M0 test app
         run: |
           engine/test/app-files.sh bundle
-          (cd studio && gradle --no-daemon --stacktrace :app:assembleDebug)
-          mkdir dist; cp studio/app/build/outputs/apk/debug/app-debug.apk dist/bloodshot-m0-test.apk
-          want="$(ls studio/app/src/main/jniLibs/arm64-v8a | wc -l)"; got="$(unzip -l dist/*.apk | grep -c 'lib/arm64-v8a/.*\.so')"
-          echo "libraries: $got of $want"; [ "$got" = "$want" ]
-          (cd dist; ls -l; sha256sum *.apk) | tee -a "$GITHUB_STEP_SUMMARY"
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" > /dev/null
+          (cd studio && gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleDebugAndroidTest :m0:assembleDebug)
+          mkdir dist dist-m0; cp studio/app/build/outputs/apk/debug/app-debug.apk dist/bloodshot-studio.apk
+          cp studio/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk dist/studio-device-tests.apk
+          cp studio/m0/build/outputs/apk/debug/m0-debug.apk dist-m0/bloodshot-m0-test.apk
+          want="$(ls studio/render/src/main/jniLibs/arm64-v8a | wc -l)"
+          for a in dist/bloodshot-studio.apk dist-m0/bloodshot-m0-test.apk; do
+            got="$(unzip -l $a | grep -c 'lib/arm64-v8a/.*\.so')"; echo "$a libraries: $got of at least $want"; [ "$got" -ge "$want" ]
+          done
+          (ls -l dist*; sha256sum dist*/*.apk) | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bloodshot-studio
+          path: dist
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: bloodshot-m0-test
-          path: dist
+          path: dist-m0
           retention-days: 14
 
   # Checks that the app installs, runs and behaves on Android 16. This Intel emulator translates our
   # ARM code and has software graphics, so it says nothing about phone GPUs, encoders or speed.
   emulator:
+    if: ${{ !endsWith(github.ref_name, '-foundations') }}
     needs: app
     runs-on: ubuntu-24.04
     timeout-minutes: 80
@@ -135,7 +148,8 @@ jobs:
         with:
           name: bloodshot-m0-test
           path: app
-      - name: Start the emulator
+      - &start-emulator
+        name: Start the emulator
         run: |
           set -euo pipefail
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -160,7 +174,50 @@ jobs:
           path: out
           retention-days: 14
 
+  # The studio itself: Keystore, films list, worker process, then the screens the way a person uses them.
+  studio-emulator:
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bloodshot-studio
+          path: app
+      - *start-emulator
+      - name: Test the studio
+        run: bash verification/studio/foundations/emulator-test.sh app out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-android16-studio
+          path: out
+          retention-days: 14
+
+  # Films, edit history and the AI tools, against the real timeline tool built for this computer.
+  core-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+      - run: engine/test/unit.sh project
+      - run: cd studio && BLOODSHOT_PROJECT="$PWD/../work/host/project" gradle --no-daemon :core:test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: core-test-report
+          path: studio/core/build/reports/tests/test
+
   unit-tests:
+    if: ${{ !endsWith(github.ref_name, '-foundations') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

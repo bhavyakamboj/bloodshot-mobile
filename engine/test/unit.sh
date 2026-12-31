@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs upstream's encoder tests, including the MediaCodec one from patches/0004, on Ubuntu 24.04 x86-64.
+# With `project` it instead builds the timeline tool for this computer, work/host/project, which the studio's core tests need.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; U="$ROOT/upstream"; H="$ROOT/work/host"; mkdir -p "$H/dl"
 sudo apt-get update -qq
@@ -20,4 +21,5 @@ for a in "\$@"; do case "\$a" in -c|-E|-v|--version|-print*) exec clang-20 \$I "
 exec clang-20 \$I -L$H/wgpu/lib -Wl,-rpath,$H/wgpu/lib "\$@"
 CC
 chmod +x "$H/bin/cc"; TC="$(ls -d "$U"/.toolchain/blood-*/bin | head -1)"
-cd "$U"; BLOOD_STD_STORE="$TC/std-store" BLOOD_CC="$H/bin/cc" "$TC/blood" test -k bloodshot.encode
+cd "$U"; export BLOOD_STD_STORE="$TC/std-store" BLOOD_CC="$H/bin/cc"
+if [ "${1:-}" = project ]; then "$TC/blood" build bloodshot.project_cli.main -o "$H/project"; else "$TC/blood" test -k bloodshot.encode; fi

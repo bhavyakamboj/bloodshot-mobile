@@ -1,0 +1,417 @@
+{
+ "contract": "studio.tools/1",
+ "tools": [
+  {
+   "name": "get_project",
+   "description": "Read the film: shots, timing, locks and the head revision. Read it again whenever an edit is refused as stale_base.",
+   "tier": "reduced",
+   "gate": "none",
+   "input": {
+    "type": "object",
+    "properties": {
+     "detail": {
+      "type": "string",
+      "enum": [
+       "summary",
+       "full"
+      ]
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "get_guide",
+   "description": "Read the engine's guide for one kind of edit. Without a section, lists the sections.",
+   "tier": "full",
+   "gate": "none",
+   "input": {
+    "type": "object",
+    "properties": {
+     "section": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "list_assets",
+   "description": "List the files the film can use, by handle.",
+   "tier": "reduced",
+   "gate": "none",
+   "input": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "video",
+       "image",
+       "vector",
+       "audio",
+       "font",
+       "subtitle",
+       "document"
+      ]
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "footage",
+       "style",
+       "character",
+       "location",
+       "brand",
+       "music",
+       "script"
+      ]
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "view_asset",
+   "description": "Look at one file, as a picture or as text. The director may be asked first.",
+   "tier": "full",
+   "gate": "asset cloud policy",
+   "input": {
+    "type": "object",
+    "properties": {
+     "handle": {
+      "type": "string",
+      "pattern": "^[a-z0-9_-]{1,32}$"
+     },
+     "time": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Seconds, for video"
+     }
+    },
+    "required": [
+     "handle"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "propose_plan",
+   "description": "Propose the film's shots before building it. The director approves, edits or declines. Send only planId to ask for the answer.",
+   "tier": "full",
+   "gate": "director approves",
+   "input": {
+    "type": "object",
+    "properties": {
+     "planId": {
+      "type": "string"
+     },
+     "shots": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "title": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 120
+        },
+        "duration": {
+         "type": "integer",
+         "minimum": 1,
+         "description": "Frames"
+        },
+        "intent": {
+         "type": "string",
+         "maxLength": 1000
+        },
+        "framing": {
+         "type": "string",
+         "maxLength": 1000
+        },
+        "movement": {
+         "type": "string",
+         "maxLength": 1000
+        },
+        "sound": {
+         "type": "string",
+         "maxLength": 1000
+        },
+        "continuity": {
+         "type": "string",
+         "maxLength": 1000
+        }
+       },
+       "required": [
+        "title",
+        "duration",
+        "intent"
+       ],
+       "additionalProperties": false
+      },
+      "minItems": 1,
+      "maxItems": 100
+     },
+     "look": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "sound": {
+      "type": "string",
+      "maxLength": 1000
+     },
+     "questions": {
+      "type": "array",
+      "items": {
+       "type": "string",
+       "minLength": 1,
+       "maxLength": 300
+      },
+      "maxItems": 5
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "apply_edits",
+   "description": "Change the film. All operations succeed or none do. Give files as asset:@handle, never as paths.",
+   "tier": "reduced",
+   "gate": "schema, capability, locks",
+   "input": {
+    "type": "object",
+    "properties": {
+     "base": {
+      "type": "string",
+      "description": "The head revision you read"
+     },
+     "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "New for every edit. Sending the same one again is safe"
+     },
+     "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "What changes, in plain words, for the director"
+     },
+     "ops": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "op": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "op"
+       ]
+      },
+      "minItems": 1,
+      "maxItems": 200
+     }
+    },
+    "required": [
+     "base",
+     "requestId",
+     "summary",
+     "ops"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "validate",
+   "description": "Check the film, or an earlier revision, for problems.",
+   "tier": "full",
+   "gate": "none",
+   "input": {
+    "type": "object",
+    "properties": {
+     "revision": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "render_still",
+   "description": "Draw up to 6 frames, or the middle of one shot, and look at them.",
+   "tier": "reduced",
+   "gate": "correction limit",
+   "input": {
+    "type": "object",
+    "properties": {
+     "frames": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "minimum": 0
+      },
+      "minItems": 1,
+      "maxItems": 6
+     },
+     "shot": {
+      "type": "string"
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "render_draft",
+   "description": "Render a quick, small version of the film or a range of it.",
+   "tier": "full",
+   "gate": "none",
+   "input": {
+    "type": "object",
+    "properties": {
+     "from": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "to": {
+      "type": "integer",
+      "minimum": 1
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "request_final",
+   "description": "Ask the director to confirm a full-quality export.",
+   "tier": "full",
+   "gate": "director confirms",
+   "input": {
+    "type": "object",
+    "properties": {
+     "codec": {
+      "type": "string",
+      "enum": [
+       "h264",
+       "hevc"
+      ]
+     },
+     "quality": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+     }
+    },
+    "required": [],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "job_status",
+   "description": "See how a render is going.",
+   "tier": "full",
+   "gate": "none",
+   "input": {
+    "type": "object",
+    "properties": {
+     "job": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "job"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "undo",
+   "description": "Take back a revision and everything after it.",
+   "tier": "reduced",
+   "gate": "locks",
+   "input": {
+    "type": "object",
+    "properties": {
+     "revision": {
+      "type": "string"
+     },
+     "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+     }
+    },
+    "required": [
+     "revision",
+     "requestId"
+    ],
+    "additionalProperties": false
+   }
+  },
+  {
+   "name": "request_clip",
+   "description": "Ask for a paid AI video clip for a shot.",
+   "tier": "full",
+   "gate": "director confirms price",
+   "input": {
+    "type": "object",
+    "properties": {
+     "shot": {
+      "type": "string"
+     },
+     "model": {
+      "type": "string"
+     },
+     "references": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "maxItems": 8
+     }
+    },
+    "required": [
+     "shot",
+     "model"
+    ],
+    "additionalProperties": false
+   },
+   "later": "M5"
+  },
+  {
+   "name": "write_shot_code",
+   "description": "Write a shot as code.",
+   "tier": "full",
+   "gate": "Code Kit installed",
+   "input": {
+    "type": "object",
+    "properties": {
+     "shot": {
+      "type": "string"
+     },
+     "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200000
+     }
+    },
+    "required": [
+     "shot",
+     "source"
+    ],
+    "additionalProperties": false
+   },
+   "later": "M4"
+  }
+ ]
+}

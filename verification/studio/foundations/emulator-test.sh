@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Tests the studio app in a running emulator: the device tests, then its screens the way a person uses them.
+# usage: emulator-test.sh <folder with the two APKs> <output-dir>
+# An emulator has no phone GPU, so this says nothing about speed or about how a phone's graphics driver behaves.
+set -uo pipefail
+APKS="$1"; OUT="$2"; PKG=studio.bloodshot; mkdir -p "$OUT"; fail=0
+bad() { echo "[$(date -u +%T)] FAIL: $*"; fail=1; }
+good() { echo "[$(date -u +%T)] ok: $*"; }
+shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
+dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "$OUT/ui.xml"; }
+# Prints the middle of the first thing on screen whose text or label starts with $1.
+find_() { python3 -I - "$OUT/ui.xml" "$1" <<'PY'
+import re,sys,xml.etree.ElementTree as E
+try: r=E.parse(sys.argv[1]).getroot()
+except Exception: sys.exit()
+for n in r.iter('node'):
+    if n.get('text','').startswith(sys.argv[2]) or n.get('content-desc','').startswith(sys.argv[2]):
+        a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds'))); print((a+c)//2,(b+d)//2); break
+PY
+}
+see() { local end=$((SECONDS+$2)); while :; do dump; [ -n "$(find_ "$1")" ] && { good "see '$1'"; return 0; }; [ $SECONDS -lt $end ] || break; sleep 2; done; bad "see '$1' within $2 s"; return 1; }
+tap() { see "$1" 40 && adb shell input tap $(find_ "$1"); sleep 2; }
+
+adb shell settings put global hide_error_dialogs 1; adb logcat -c
+adb install -r -g "$APKS/bloodshot-studio.apk" >/dev/null && adb install -r -g "$APKS/studio-device-tests.apk" >/dev/null && good install || { bad install; exit 1; }
+timeout 1500 adb shell am instrument -w -r $PKG.test/androidx.test.runner.AndroidJUnitRunner > "$OUT/device-tests.txt" 2>&1
+grep -E "^OK \(3 tests\)" "$OUT/device-tests.txt" && good "device tests" || { bad "device tests"; grep -v "^INSTRUMENTATION_STATUS: \(class\|current\|id\|numtests\)" "$OUT/device-tests.txt" | head -80; }
+
+adb shell pm clear $PKG >/dev/null; adb shell am start -W -n $PKG/.MainActivity > "$OUT/start.txt"; see "No films yet" 60; shot 1-empty
+tap "New film"; tap "Title"; adb shell input text "Night%strain"; sleep 1; adb shell input keyevent KEYCODE_ESCAPE; sleep 1; dump; [ -n "$(find_ 'Make film')" ] || { adb shell input keyevent KEYCODE_BACK; sleep 1; }
+shot 2-new; tap "Make film"; see "Frame 48" 400; shot 3-film
+tap "Words on screen"; adb shell input text "s%sleaves"; sleep 1; adb shell input keyevent KEYCODE_BACK; tap "Change"; see "Change the title to" 30; see "Frame 48" 400; shot 4-changed
+tap "Undo"; see "Undo: Change the title" 30; see "Frame 48" 400; shot 5-undone
+adb shell wm size 2960x1848; adb shell wm density 320; sleep 6; see "Frame 48" 400; shot 6-tablet
+adb shell cmd uimode night yes; sleep 4; shot 7-tablet-dark; tap "Settings"; see "Working" 60; shot 8-settings
+adb shell wm size reset; adb shell wm density reset; adb shell settings put system font_scale 2.0; sleep 5; shot 9-large-text; tap "Films"; sleep 3; shot 10-films-large-text
+adb shell am force-stop $PKG; adb shell settings put system font_scale 1.0; adb shell am start -W -n $PKG/.MainActivity >/dev/null; see "Night train" 60  # films survive a restart
+
+adb logcat -d -b crash > "$OUT/crash.txt"; adb logcat -d > "$OUT/logcat.txt"
+grep -q "Process: $PKG" "$OUT/crash.txt" && { bad "no crashes"; head -60 "$OUT/crash.txt"; } || good "no crashes"
+command -v ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+for f in "$OUT"/*-*.png; do  # small copies in the log, as text; base64 -d turns them back into pictures
+  ffmpeg -v error -y -i "$f" -vf "scale='min(900,iw/2)':-2" -q:v 6 "${f%.png}.jpg" && { echo "== picture $(basename "${f%.png}.jpg")"; base64 "${f%.png}.jpg"; echo "== end"; }
+done
+exit $fail

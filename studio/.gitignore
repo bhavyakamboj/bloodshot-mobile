@@ -1,6 +1,7 @@
 .gradle/
 build/
 local.properties
-# Filled from the engine bundle at build time (engine/probe/bundle.sh)
-app/src/main/jniLibs/
-app/src/main/assets/
+# Filled from the engine bundle at build time (engine/test/app-files.sh)
+render/src/main/jniLibs/
+render/src/main/assets/
+m0/src/main/assets/

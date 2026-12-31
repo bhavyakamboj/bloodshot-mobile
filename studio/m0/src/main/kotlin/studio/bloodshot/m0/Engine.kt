@@ -7,6 +7,7 @@ import android.system.OsConstants
 import java.io.File
 import java.util.concurrent.TimeUnit
 import studio.bloodshot.engine.Native
+import studio.bloodshot.engine.descendants
 import kotlin.concurrent.thread
 
 /** Runs the bundled engine, as separate programs or inside this process, and FFmpeg, and measures them. */
@@ -150,19 +151,6 @@ class Engine(private val ctx: Context) {
 
     /** Java hides the process number on Android, so it is read from the text. */
     private fun pidOf(p: Process) = Regex("pid=(\\d+)").find(p.toString())?.groupValues?.get(1)?.toIntOrNull()
-
-    /** Every program started by [root], directly or not. */
-    private fun descendants(root: Int): List<Int> {
-        val parent = HashMap<Int, Int>()
-        for (d in File("/proc").listFiles().orEmpty()) {
-            val pid = d.name.toIntOrNull() ?: continue
-            parent[pid] = runCatching { File(d, "stat").readText().substringAfterLast(") ").split(' ')[1].toInt() }.getOrNull() ?: continue
-        }
-        val found = mutableListOf(root)
-        var i = 0
-        while (i < found.size) { val at = found[i++]; found += parent.filter { it.value == at }.keys }
-        return found.drop(1)
-    }
 
     /** CPU time used by our child programs, and with [self] by this app, sampled from /proc. Slightly low for very short runs. */
     private class CpuMeter(private val self: Boolean = false) {

@@ -19,3 +19,10 @@ Between the render manager and a worker service process (`:render0` to `:render3
 - A dead process counts as `gpu_lost` if the GPU was active; the manager retries on the CPU.
 - Workers never use the network or read the key store.
 - Finished files are written under a temporary name, then renamed.
+
+**As built (T027)**
+- The studio saves the revision as `revision-<id>.json` in the film's folder before `prepare`. Workers read only that copy, never the edit history.
+- Stills go to the caller's descriptor. Segments are written to `renders/<jobId>/<index>.mp4` in the film's folder instead, because FFmpeg needs a real file. The engine renames each one when it is finished.
+- One more failure code, `cancelled`, answers a cancelled request.
+- `gpu_mismatch` is not raised yet; it needs the calibration in T061. The engine has no CPU drawing, so `path: cpu` is refused.
+- An idle worker frees memory by ending its process, because the engine keeps its graphics memory until then.
