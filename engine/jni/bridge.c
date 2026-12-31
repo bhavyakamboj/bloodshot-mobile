@@ -8,6 +8,9 @@
 // The timeline tool starts its renderer as a program; point it at
 // render-client and call serve(BLOODSHOT_RENDER_SOCKET) to draw in this process instead. FFmpeg
 // still runs as a program of its own.
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE  // pipe2
+#endif
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
