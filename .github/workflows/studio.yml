@@ -28,25 +28,21 @@ jobs:
           sudo apt-get install -y -qq autoconf automake libtool meson ninja-build gperf nasm ffmpeg fonts-noto-core libgl-dev libwayland-dev libxcb1-dev libxkbcommon-dev
           NDK=29.0.14206865; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: native
         with:
           path: work/android/prefix
           key: native-${{ hashFiles('engine/deps/build.sh', 'engine/ffmpeg/build.sh') }}
       - run: engine/deps/build.sh
       - run: engine/ffmpeg/build.sh
+      - uses: actions/cache/save@v4  # now, so that a later failure doesn't rebuild these
+        if: steps.native.outputs.cache-hit != 'true'
+        with:
+          path: work/android/prefix
+          key: ${{ steps.native.outputs.cache-primary-key }}
       - run: engine/build.sh
       - name: Check licences, pages and dependencies
-        run: |
-          set -euo pipefail
-          R="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          ! strings work/android/prefix/lib/libavcodec.so | grep -E -- '--enable-(gpl|nonfree)'
-          strings work/android/prefix/lib/libavcodec.so | grep -m1 '^LGPL'
-          engine/test/bundle.sh bundle
-          for f in bundle/*; do [ -f "$f" ] || continue
-            "$R" -lW "$f" | awk '$1=="LOAD" && $NF!="0x4000" {bad=1} END {exit bad}' || { echo "not 16 KB: $f"; exit 1; }
-          done
-          "$R" -dW bundle/* 2>/dev/null | grep -o 'Shared library: .*' | sort | uniq -c
-          ls -l bundle | tee -a "$GITHUB_STEP_SUMMARY"
+        run: engine/test/bundle.sh bundle && engine/test/check.sh bundle
       - uses: actions/upload-artifact@v4
         with:
           name: engine-android-lgpl
