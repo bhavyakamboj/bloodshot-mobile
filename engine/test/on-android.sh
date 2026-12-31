@@ -37,5 +37,9 @@ if [ -n "$GPU" ]; then
   # A long render draws many films in one process, so one process has to be able to.
   step soak in_process $O/log/lib-soak.txt 0 --times 25 render 03-particles-music.json --engine vulkan --codec prores --from f24 --to f28 -o $O/soak.mov --replace
   sed -n '1p;5p;10p;15p;20p;25p' $O/log/soak.log
+  # Memory settles after a few films. Before each tool kept one thread, it grew by 140 MB a film.
+  held() { sed -n "$1p" $O/log/soak.log | sed "s/.*$2:[^0-9]*\([0-9]*\).*/\1/"; }
+  flat() { [ "$(held 25 Threads)" -le "$(held 5 Threads)" ] && [ "$(held 25 files)" -le "$(held 5 files)" ] && [ "$(held 25 VmRSS)" -lt $(($(held 5 VmRSS) + 400000)) ]; }
+  step soak-stays-flat flat
 fi
 exit $bad

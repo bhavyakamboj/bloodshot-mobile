@@ -22,12 +22,11 @@
 
 static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;  // stdout belongs to the whole process
 
-typedef struct { int tool; const char *raw; size_t len; int out, err, rc; } Job;
+typedef struct { int tool; const char *raw; size_t len; int out, err, rc, done; } Job;
 
 // Runs one tool with stdout and stderr sent elsewhere. While the timeline tool waits for its
 // renderer it prints nothing, so the renderer may borrow them.
-static void *job(void *p) {
-    Job *j = p;
+static void job(Job *j) {
     int old1 = fcntl(1, F_DUPFD_CLOEXEC, 3), old2 = fcntl(2, F_DUPFD_CLOEXEC, 3);
     dup2(j->out, 1);
     dup2(j->err, 2);
@@ -39,18 +38,52 @@ static void *job(void *p) {
     }
     if (old1 >= 0) { dup2(old1, 1); close(old1); } else close(1);
     if (old2 >= 0) { dup2(old2, 2); close(old2); } else close(2);
-    return NULL;
 }
 
-// App threads have small stacks, so every run gets its own large one.
+// The engine keeps its graphics device, shaders and fonts per thread and never frees them, because
+// its programs draw one film and end. So each tool gets one thread for good, and reuses them: a new
+// thread for every film would leave about 140 MB behind each time. App threads also have small stacks.
+typedef struct { pthread_mutex_t lock, turn; pthread_cond_t change; Job *next; int started; } Worker;
+static Worker workers[2] = {{PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, NULL, 0},
+                            {PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, NULL, 0}};
+
+static void *work(void *p) {
+    Worker *w = p;
+    pthread_mutex_lock(&w->lock);
+    for (;;) {
+        while (!w->next) pthread_cond_wait(&w->change, &w->lock);
+        Job *j = w->next;
+        pthread_mutex_unlock(&w->lock);
+        job(j);
+        pthread_mutex_lock(&w->lock);
+        w->next = NULL;
+        j->done = 1;
+        pthread_cond_broadcast(&w->change);
+    }
+}
+
 static int run_job(Job *j) {
-    pthread_attr_t a;
-    pthread_t t;
-    pthread_attr_init(&a);
-    pthread_attr_setstacksize(&a, 64u << 20);
+    Worker *w = &workers[j->tool ? 1 : 0];
+    pthread_mutex_lock(&w->turn);
+    pthread_mutex_lock(&w->lock);
+    if (!w->started) {
+        pthread_attr_t a;
+        pthread_t t;
+        pthread_attr_init(&a);
+        pthread_attr_setstacksize(&a, 64u << 20);
+        pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+        w->started = pthread_create(&t, &a, work, w) == 0;
+        pthread_attr_destroy(&a);
+    }
     j->rc = 71;
-    if (pthread_create(&t, &a, job, j) == 0) pthread_join(t, NULL);
-    pthread_attr_destroy(&a);
+    if (w->started) {
+        j->done = 0;
+        w->next = j;
+        pthread_cond_broadcast(&w->change);
+        while (!j->done) pthread_cond_wait(&w->change, &w->lock);
+    }
+    pthread_mutex_unlock(&w->lock);
+    pthread_mutex_unlock(&w->turn);
     return j->rc;
 }
 
@@ -70,7 +103,7 @@ int bs_run(int tool, const char *const *argv, int argc, const char *out) {
     }
     int fd = open(out, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0600);
     if (fd < 0) { free(raw); return 73; }
-    Job j = {tool, raw, (size_t)(p - raw), fd, fd, 0};
+    Job j = {tool, raw, (size_t)(p - raw), fd, fd, 0, 0};
     pthread_mutex_lock(&one);
     const char *cwd = getenv("BLOODSHOT_CWD");  // an app can't set its working folder from Kotlin
     if (cwd && chdir(cwd) != 0) { pthread_mutex_unlock(&one); close(fd); free(raw); return 73; }
@@ -99,7 +132,7 @@ static void *serve(void *arg) {
             if (h && h->cmsg_type == SCM_RIGHTS && h->cmsg_len == CMSG_LEN(2 * sizeof(int))) {
                 int fds[2];
                 memcpy(fds, CMSG_DATA(h), sizeof fds);
-                Job j = {1, buf, (size_t)n, fds[0], fds[1], 0};
+                Job j = {1, buf, (size_t)n, fds[0], fds[1], 0, 0};
                 int32_t rc = run_job(&j);
                 close(fds[0]);
                 close(fds[1]);
