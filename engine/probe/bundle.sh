@@ -32,8 +32,9 @@ cp "$ROOT/upstream/target/project_render" "$L/libproject_render.so"
 cp "$PREFIX/bin/ffmpeg" "$L/libffmpeg.so"; cp "$PREFIX/bin/ffprobe" "$L/libffprobe.so"
 clang -O2 -Wall -Werror -o "$L/libffmpeg_mc.so" "$ROOT/engine/probe/ffmpeg-mediacodec.c"
 for f in "$L"/*.so; do add "$f"; done
+clang -O2 -Wall -Werror -shared -fPIC -Wl,-soname,libbs_archfix.so -o "$L/libbs_archfix.so" "$ROOT/engine/probe/archfix.c"
 for n in "${!SRC[@]}"; do cp -L "${SRC[$n]}" "$L/$(newname "$n")"; done
-[ "$(ls "$L" | wc -l)" = "$(( ${#SRC[@]} + 5 ))" ] || { echo "bundle: two libraries got the same name" >&2; exit 1; }
+[ "$(ls "$L" | wc -l)" = "$(( ${#SRC[@]} + 6 ))" ] || { echo "bundle: two libraries got the same name" >&2; exit 1; }
 chmod 755 "$L"/*.so
 fix() {
   local f="$1" n args=(--set-rpath '$ORIGIN')
@@ -42,6 +43,11 @@ fix() {
   patchelf "${args[@]}" "$f"
 }
 for f in "$L"/*.so; do fix "$f"; done
+# First in the search order, so it answers before Android's C library.
+for f in libproject.so libproject_render.so; do
+  patchelf --add-needed libbs_archfix.so "$L/$f"
+  [ "$(needed "$L/$f" | head -1)" = libbs_archfix.so ] || { echo "bundle: archfix is not first in $f" >&2; exit 1; }
+done
 for f in "$L"/*.so; do for n in $(needed "$f"); do
   [[ "$SYSTEM" == *" $n "* || -e "$L/$n" ]] || { echo "bundle: $(basename "$f") still needs $n" >&2; exit 1; }
 done; done

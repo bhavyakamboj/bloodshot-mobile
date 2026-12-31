@@ -1,12 +1,14 @@
 name: Studio emulator test
 
 # Runs the M0 test app in Google's Android emulator before it goes on a real device.
-# On its own it tests the newest app built by studio-m0.yml.
+# Called by studio-m0.yml after each build; when only this test changes, it reuses the newest app.
 on:
   push:
     branches: ["001-android-film-studio"]
     paths: ["verification/studio/m0/emulator-test.sh", ".github/workflows/studio-emulator.yml"]
-  workflow_dispatch:
+  workflow_call: # from studio-m0.yml, right after it builds the app
+    inputs:
+      run_id: { type: string, required: true }
 
 permissions:
   contents: read
@@ -24,16 +26,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { api: 31, mode: quick }
-          - { api: 34, mode: quick }
-          - { api: 36, mode: quick }
-          - { api: 36, mode: long }
+          # Emulator driver faults, not app faults: 31 reports a zero maximum buffer size, and 34
+          # crashes in libEGL_emulation as a program exits. There, only the app itself is judged.
+          - { api: 31, mode: quick, render: "no" }
+          - { api: 34, mode: quick, render: "no" }
+          - { api: 35, mode: quick, render: "yes" }
+          - { api: 36, mode: quick, render: "yes" }
+          - { api: 36, mode: long, render: "yes" }
     steps:
       - uses: actions/checkout@v4
       - name: Get the newest test app
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          id="$(gh run list -R "$GITHUB_REPOSITORY" -w studio-m0.yml -b "$GITHUB_REF_NAME" -s success -L 1 --json databaseId -q '.[0].databaseId')"
+          id="${{ inputs.run_id }}"; [ -n "$id" ] || id="$(gh run list -R "$GITHUB_REPOSITORY" -w studio-m0.yml -b "$GITHUB_REF_NAME" -s success -L 1 --json databaseId -q '.[0].databaseId')"
           echo "app from run $id"; gh run download "$id" -R "$GITHUB_REPOSITORY" -n bloodshot-m0-test -D app
       - name: Start the emulator
         run: |
@@ -43,14 +48,17 @@ jobs:
           S="$ANDROID_HOME/cmdline-tools/latest/bin"; IMG="system-images;android-${{ matrix.api }};google_apis;x86_64"
           (yes || true) | "$S/sdkmanager" --install emulator platform-tools "$IMG" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"  # avdmanager and emulator default to different folders
           echo no | "$S/avdmanager" create avd -n m0 -k "$IMG" -d pixel_6 --force
           mkdir -p out
           nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
             -gpu swiftshader_indirect -memory 6144 -cores 4 -partition-size 8192 > out/emulator.log 2>&1 &
+          export EMU=$!
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          timeout 420 bash -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -30 out/emulator.log; exit 1; }
+          timeout 420 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do kill -0 $EMU || exit 1; sleep 3; done' || { tail -30 out/emulator.log; exit 1; }
           adb shell input keyevent 82; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
       - name: Test the app
+        env: { RENDER: "${{ matrix.render }}" }
         run: bash verification/studio/m0/emulator-test.sh app/bloodshot-m0-test.apk out ${{ matrix.mode }}
       - uses: actions/upload-artifact@v4
         if: always()

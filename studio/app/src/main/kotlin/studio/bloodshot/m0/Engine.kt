@@ -1,6 +1,7 @@
 package studio.bloodshot.m0
 
 import android.content.Context
+import android.os.Build
 import android.system.Os
 import android.system.OsConstants
 import java.io.File
@@ -14,6 +15,9 @@ class Engine(private val ctx: Context) {
     val films = File(root, "films")
     val refs = File(root, "refs")
     val out = File(root, "out")
+
+    /** True on an Intel emulator, where Android translates our ARM programs. */
+    private val translated = Build.SUPPORTED_ABIS.any { it.startsWith("x86") }
 
     data class Result(val code: Int, val ms: Long, val text: String, val cores: Double) {
         val ok get() = code == 0
@@ -42,13 +46,22 @@ class Engine(private val ctx: Context) {
         Os.symlink(File(libs, target).path, f.path)
     }
 
-    fun project(vararg args: String, hw: Boolean = false, timeoutS: Long = 600) =
-        run("libproject.so", args.toList(), hw, timeoutS)
+    fun project(vararg args: String, hw: Boolean = false, timeoutS: Long = 600): Result {
+        // Without --replace the engine publishes a finished file with a hard link, which Android forbids
+        // for apps. With it, the engine renames the file into place instead.
+        val writes = args.first() == "still" || args.first() == "render"
+        return run("libproject.so", args.toList() + if (writes) listOf("--replace") else emptyList(), hw, timeoutS)
+    }
     fun ffmpeg(vararg args: String, timeoutS: Long = 300) =
         run("libffmpeg.so", listOf("-hide_banner", "-nostdin", "-y") + args, false, timeoutS)
     fun ffprobe(vararg args: String) = run("libffprobe.so", args.toList(), false, 120)
 
     private fun run(program: String, args: List<String>, hw: Boolean, timeoutS: Long): Result {
+        // The translator looks programs up by the short name the engine starts them with, relative to the
+        // working folder. Real devices don't need this.
+        if (translated && program == "libproject.so") {
+            link("films/ffmpeg", if (hw) "libffmpeg_mc.so" else "libffmpeg.so"); link("films/ffprobe", "libffprobe.so")
+        }
         val pb = ProcessBuilder(listOf(File(libs, program).path) + args).directory(films).redirectErrorStream(true)
         pb.environment().apply {
             remove("LD_PRELOAD"); remove("LD_LIBRARY_PATH")
@@ -68,7 +81,8 @@ class Engine(private val ctx: Context) {
             done = p.waitFor(250, TimeUnit.MILLISECONDS)
             cpu.sample()
         }
-        if (!done) { p.destroyForcibly(); p.waitFor() }
+        // A stuck encoder can leave a program that even a forced stop doesn't end; never wait on it forever.
+        if (!done) { p.destroyForcibly(); p.waitFor(10, TimeUnit.SECONDS) }
         val ms = (System.nanoTime() - t0) / 1_000_000
         reader.join(3000)
         val s = synchronized(text) { text.toString() }
