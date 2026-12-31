@@ -2,7 +2,7 @@
 # Collects the Android build and the test films. usage: bundle.sh OUT  (needs ffmpeg and fonts-noto-core)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; A="$ROOT/work/android"; B="$1"; mkdir -p "$B"/{films,fonts}
-cp "$A"/engine/{project,project_render,host-test,libbloodshot.so,libbloodshot_jni.so} "$B/"
+cp "$A"/engine/{project,project_render,render-client,host-test,libbloodshot.so,libbloodshot_jni.so} "$B/"
 cp "$A"/prefix/bin/{ffmpeg,ffprobe} "$A"/prefix/lib/lib{av,sw}*.so "$ROOT/deps/wgpu-29/lib/libwgpu_native.so" "$B/"
 cp "$ROOT"/engine/golden/*.json "$B/films/"
 cp /usr/share/fonts/truetype/noto/NotoSans-{Regular,Bold}.ttf "$B/fonts/"

@@ -30,5 +30,6 @@ cd "$U"
 "$TC/bin/blood" build --target android-arm64 --emit cdylib --emit-header "$OUT/bloodshot_android.h" bloodshot.android_host -o "$OUT/libbloodshot.so"
 CC="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"; F=(--target=aarch64-linux-android31 -O2 -Wall -Wextra -Werror -Wl,-z,max-page-size=16384 -Wl,-rpath,'$ORIGIN')
 "$CC" "${F[@]}" -shared -fPIC -I"$OUT" "$ROOT/engine/jni/bridge.c" -L"$OUT" -lbloodshot -Wl,--allow-shlib-undefined -Wl,-soname,libbloodshot_jni.so -o "$OUT/libbloodshot_jni.so"
+"$CC" "${F[@]}" "$ROOT/engine/jni/render-client.c" -o "$OUT/render-client"
 "$CC" "${F[@]}" "$ROOT/engine/jni/host-test.c" -ldl -o "$OUT/host-test"
 ls -l "$OUT"

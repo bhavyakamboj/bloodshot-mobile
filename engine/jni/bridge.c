@@ -1,16 +1,56 @@
 // T007: runs the timeline tool and renderer inside an Android app's own process.
-// Kotlin side: package studio.bloodshot.engine; object Engine { external fun run(tool: Int, args: Array<String>, out: String): Int }
-// tool 0 is the timeline tool, 1 is the renderer. What they print goes to the file `out`.
-// Set PATH, TMPDIR and BLOODSHOT_PROJECT_RENDER with android.system.Os.setenv first.
+// Kotlin side: package studio.bloodshot.engine; object Native {
+//   external fun run(tool: Int, args: Array<String>, out: String): Int   // 0 timeline tool, 1 renderer
+//   external fun serve(name: String): Boolean }
+// What a run prints goes to the file `out`. Set PATH, TMPDIR and BLOODSHOT_PROJECT_RENDER with
+// android.system.Os.setenv first. The timeline tool starts its renderer as a program; point it at
+// render-client and call serve(BLOODSHOT_RENDER_SOCKET) to draw in this process instead. FFmpeg
+// still runs as a program of its own.
 #include <fcntl.h>
 #include <jni.h>
 #include <pthread.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 #include "bloodshot_android.h"
 
 static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;  // stdout belongs to the whole process
+
+typedef struct { int tool; const char *raw; size_t len; int out, err, rc; } Job;
+
+// Runs one tool with stdout and stderr sent elsewhere. While the timeline tool waits for its
+// renderer it prints nothing, so the renderer may borrow them.
+static void *job(void *p) {
+    Job *j = p;
+    int old1 = fcntl(1, F_DUPFD_CLOEXEC, 3), old2 = fcntl(2, F_DUPFD_CLOEXEC, 3);
+    dup2(j->out, 1);
+    dup2(j->err, 2);
+    j->rc = j->tool ? bloodshot_render_run((const uint8_t *)j->raw, j->len) : bloodshot_project_run((const uint8_t *)j->raw, j->len);
+    if (blood_last_trap_code() != 0) {  // a trap returns 0, which must not look like success
+        const char *m = blood_last_trap_msg();
+        if (m) (void)!write(2, m, strlen(m));
+        j->rc = 70;
+    }
+    if (old1 >= 0) { dup2(old1, 1); close(old1); } else close(1);
+    if (old2 >= 0) { dup2(old2, 2); close(old2); } else close(2);
+    return NULL;
+}
+
+// App threads have small stacks, so every run gets its own large one.
+static int run_job(Job *j) {
+    pthread_attr_t a;
+    pthread_t t;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 64u << 20);
+    j->rc = 71;
+    if (pthread_create(&t, &a, job, j) == 0) pthread_join(t, NULL);
+    pthread_attr_destroy(&a);
+    return j->rc;
+}
 
 int bs_run(int tool, const char *const *argv, int argc, const char *out) {
     size_t n = 0;
@@ -26,28 +66,73 @@ int bs_run(int tool, const char *const *argv, int argc, const char *out) {
         memcpy(p, argv[i], k);
         p += k;
     }
-    int fd = open(out, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    int fd = open(out, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND | O_CLOEXEC, 0600);
     if (fd < 0) { free(raw); return 73; }
+    Job j = {tool, raw, (size_t)(p - raw), fd, fd, 0};
     pthread_mutex_lock(&one);
-    int old1 = fcntl(1, F_DUPFD_CLOEXEC, 3), old2 = fcntl(2, F_DUPFD_CLOEXEC, 3);
-    dup2(fd, 1);
-    dup2(fd, 2);
-    size_t len = (size_t)(p - raw);
-    int rc = tool ? bloodshot_render_run((const uint8_t *)raw, len) : bloodshot_project_run((const uint8_t *)raw, len);
-    if (blood_last_trap_code() != 0) {  // a trap returns 0, which must not look like success
-        const char *m = blood_last_trap_msg();
-        if (m) (void)!write(2, m, strlen(m));
-        rc = 70;
-    }
-    if (old1 >= 0) { dup2(old1, 1); close(old1); }
-    if (old2 >= 0) { dup2(old2, 2); close(old2); }
+    const char *cwd = getenv("BLOODSHOT_CWD");  // an app can't set its working folder from Kotlin
+    if (cwd && chdir(cwd) != 0) { pthread_mutex_unlock(&one); close(fd); free(raw); return 73; }
+    int rc = run_job(&j);
     pthread_mutex_unlock(&one);
     close(fd);
     free(raw);
     return rc;
 }
 
-JNIEXPORT jint JNICALL Java_studio_bloodshot_engine_Engine_run(JNIEnv *env, jobject self, jint tool, jobjectArray args, jstring out) {
+static void *serve(void *arg) {
+    int s = (int)(intptr_t)arg;
+    for (;;) {
+        int c = accept4(s, NULL, NULL, SOCK_CLOEXEC);
+        if (c < 0) continue;
+        struct ucred who = {0};
+        socklen_t wl = sizeof who;
+        char buf[16384];
+        union { struct cmsghdr h; char b[CMSG_SPACE(2 * sizeof(int))]; } cm;
+        struct iovec v = {buf, sizeof buf};
+        struct msghdr m = {.msg_iov = &v, .msg_iovlen = 1, .msg_control = cm.b, .msg_controllen = sizeof cm.b};
+        // Only this app's own programs may ask.
+        if (getsockopt(c, SOL_SOCKET, SO_PEERCRED, &who, &wl) == 0 && who.uid == getuid()) {
+            ssize_t n = recvmsg(c, &m, MSG_CMSG_CLOEXEC);
+            struct cmsghdr *h = n > 0 ? CMSG_FIRSTHDR(&m) : NULL;
+            if (h && h->cmsg_type == SCM_RIGHTS && h->cmsg_len == CMSG_LEN(2 * sizeof(int))) {
+                int fds[2];
+                memcpy(fds, CMSG_DATA(h), sizeof fds);
+                Job j = {1, buf, (size_t)n, fds[0], fds[1], 0};
+                int32_t rc = run_job(&j);
+                close(fds[0]);
+                close(fds[1]);
+                (void)!send(c, &rc, sizeof rc, MSG_NOSIGNAL);
+            }
+        }
+        close(c);
+    }
+    return NULL;
+}
+
+int bs_serve(const char *name) {
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    size_t k = strlen(name);
+    if (k == 0 || k > sizeof a.sun_path - 2) return 0;
+    memcpy(a.sun_path + 1, name, k);
+    int s = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    pthread_t t;
+    if (s < 0) return 0;
+    if (bind(s, (struct sockaddr *)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + k)) != 0 || listen(s, 4) != 0 ||
+        pthread_create(&t, NULL, serve, (void *)(intptr_t)s) != 0) { close(s); return 0; }
+    pthread_detach(t);
+    return 1;
+}
+
+JNIEXPORT jboolean JNICALL Java_studio_bloodshot_engine_Native_serve(JNIEnv *env, jobject self, jstring name) {
+    (void)self;
+    const char *n = (*env)->GetStringUTFChars(env, name, NULL);
+    if (!n) return JNI_FALSE;
+    int ok = bs_serve(n);
+    (*env)->ReleaseStringUTFChars(env, name, n);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jint JNICALL Java_studio_bloodshot_engine_Native_run(JNIEnv *env, jobject self, jint tool, jobjectArray args, jstring out) {
     (void)self;
     jsize n = (*env)->GetArrayLength(env, args);
     const char **argv = calloc((size_t)n + 1, sizeof *argv);

@@ -26,13 +26,13 @@ PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" ./configure --prefix="$PREFIX" --targe
   --enable-cross-compile --cc="$BIN/aarch64-linux-android$API-clang" --cxx="$BIN/aarch64-linux-android$API-clang++" \
   --ar="$BIN/llvm-ar" --nm="$BIN/llvm-nm" --ranlib="$BIN/llvm-ranlib" --strip="$BIN/llvm-strip" --pkg-config=pkg-config \
   --enable-shared --disable-static --enable-pic --disable-doc --disable-ffplay --disable-network --disable-autodetect \
-  --enable-zlib --enable-jni --enable-mediacodec --enable-libzimg --disable-vulkan --disable-indevs --disable-outdevs \
+  --enable-zlib --enable-jni --enable-mediacodec --enable-libzimg --disable-vulkan --disable-indevs --enable-indev=lavfi --disable-outdevs \
   --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,@$W/rpath.rsp" ${FFMPEG_EXTRA:-} > "$L" 2>&1 \
   || { tail -n 20 "$L" ffbuild/config.log >&2; exit 1; }
 # Licence gate: stop if anything GPL, version 3 or non-free is enabled.
 bad="$(grep -E '^#define CONFIG_(GPL|NONFREE|VERSION3|GPLV3|LGPLV3|LIBX264|LIBX265|LIBXVID|LIBFDK_AAC) 1$' config.h || true)"
 [ -z "$bad" ] || { printf 'licence check failed:\n%s\n' "$bad" >&2; exit 1; }
-for need in H264_MEDIACODEC_ENCODER HEVC_MEDIACODEC_ENCODER ZSCALE_FILTER AAC_ENCODER; do
+for need in H264_MEDIACODEC_ENCODER HEVC_MEDIACODEC_ENCODER ZSCALE_FILTER AAC_ENCODER LAVFI_INDEV; do
   grep -q "^#define CONFIG_$need 1$" config_components.h || { echo "missing $need" >&2; exit 1; }
 done
 make -j "${JOBS:-$(nproc)}" >> "$L" 2>&1 || { tail -n 30 "$L" >&2; exit 1; }

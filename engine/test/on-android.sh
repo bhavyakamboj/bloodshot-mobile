@@ -14,6 +14,9 @@ step() { # step NAME COMMAND...
   [ "$r" = PASS ] || tail -n 8 $O/log/$n.log | cut -c1-2500
 }
 encoders() { ffmpeg -hide_banner -encoders | grep h264_mediacodec && ffmpeg -hide_banner -encoders | grep ' aac '; }
+count24() { [ "$(ffprobe -v error -select_streams v -count_frames -show_entries stream=nb_read_frames -of csv=p=0 $1 | tee /dev/stderr)" = 24 ]; }
+# Everything but FFmpeg in one process: render-client only passes the request back to host-test.
+in_process() { BLOODSHOT_PROJECT_RENDER=/data/t/render-client BLOODSHOT_RENDER_SOCKET=bs-test-$$ host-test "$@" || { cat "$1"; return 1; }; }
 step android-version grep ro.build.version.release= /system/build.prop
 step schema project schema --index
 step ffmpeg-encoders encoders
@@ -24,10 +27,12 @@ done
 if [ -n "$GPU" ]; then
   for f in 0*.json; do b=${f%.json}
     step still-$b project still $f --engine vulkan --at f48 -o $O/$b-f48.png
-    step library-still-$b host-test $O/log/lib-still-$b.txt 0 still $f --engine vulkan --at f48 -o $O/$b-f48-library.png
+    step library-still-$b in_process $O/log/lib-still-$b.txt 0 still $f --engine vulkan --at f48 -o $O/$b-f48-library.png
+    step library-render-$b in_process $O/log/lib-render-$b.txt 0 render $f --engine vulkan --codec prores --from f24 --to f48 -o $O/$b-library.mov
+    step library-frames-$b count24 $O/$b-library.mov
     # ProRes is FFmpeg's own encoder, so this needs neither GPL code nor a phone's hardware encoder.
     step render-$b project render $f --engine vulkan --codec prores --from f24 --to f48 -o $O/$b.mov
-    step frames-$b sh -c "ffprobe -v error -select_streams v -count_frames -show_entries stream=nb_read_frames -of csv=p=0 $O/$b.mov | tee /dev/stderr | grep -qx 24"
+    step frames-$b count24 $O/$b.mov
   done
 fi
 exit $bad

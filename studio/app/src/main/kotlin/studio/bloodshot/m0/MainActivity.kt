@@ -91,8 +91,8 @@ class MainActivity : Activity() {
 
     private fun saveVideos() = thread {
         val n = runCatching {
-            File(filesDir, "m0/out").listFiles().orEmpty().filter { it.name.endsWith("-hw.mp4") || it.name.endsWith("-sw.mp4") || it.name.endsWith("-joined.mp4") }
-                .onEach { save(it, "video/mp4", "Movies/BloodshotTest", MediaStore.Video.Media.EXTERNAL_CONTENT_URI) }.size
+            File(filesDir, "m0/out").listFiles().orEmpty().filter { Regex(".*-(hw|sw|app|joined)\\.(mp4|mov)").matches(it.name) }
+                .onEach { save(it, if (it.name.endsWith("mov")) "video/quicktime" else "video/mp4", "Movies/BloodshotTest", MediaStore.Video.Media.EXTERNAL_CONTENT_URI) }.size
         }
         toast(n.fold({ "Saved $it videos to Movies/BloodshotTest" }, { "Could not save: ${it.message}" }))
     }.let { }

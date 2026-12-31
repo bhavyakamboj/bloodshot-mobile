@@ -1,6 +1,6 @@
 plugins { id("com.android.application") }
 
-// M0 feasibility test app. It carries a GPL FFmpeg from Termux, so it is for testing only.
+// M0 feasibility test app, with the engine and LGPL FFmpeg from engine/test/app-files.sh.
 android {
     namespace = "studio.bloodshot.m0"
     compileSdk = 36
@@ -12,6 +12,6 @@ android {
         versionName = "m0-" + (System.getenv("GITHUB_SHA")?.take(7) ?: "local")
         ndk { abiFilters += "arm64-v8a" }
     }
-    // The engine runs as separate programs, which Android only allows from the unpacked library folder.
+    // FFmpeg and some tests run as separate programs, which Android only allows from the unpacked library folder.
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
 }

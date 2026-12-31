@@ -24,9 +24,12 @@ case $mode in
   probe) exec "$CC" "${args[@]}" ;;
   compile) [ $c = 0 ] || inc+=(-include "$ROOT/android/android_compat.h"); exec "$CC" "${inc[@]}" "${args[@]}" ;;
 esac
-O="$ROOT/work/android/compat-$API.o"
-[ "$O" -nt "$ROOT/android/android_compat.c" ] || "$CC" --target=aarch64-linux-android$API -c -fPIC -O2 -include "$ROOT/android/android_compat.h" "$ROOT/android/android_compat.c" -o "$O"
+objs=()
+for src in android/android_compat.c engine/arch.c; do
+  O="$ROOT/work/android/$(basename "$src" .c)-$API.o"; objs+=("$O")
+  [ "$O" -nt "$ROOT/$src" ] || "$CC" --target=aarch64-linux-android$API -c -fPIC -O2 -include "$ROOT/android/android_compat.h" "$ROOT/$src" -o "$O"
+done
 # The static libraries' own dependencies, which the engine's manifest doesn't list.
-exec "$CC" "${inc[@]}" -L"$P/lib" -L"$WGPU/lib" "${args[@]}" "$O" \
+exec "$CC" "${inc[@]}" -L"$P/lib" -L"$WGPU/lib" "${args[@]}" "${objs[@]}" -Wl,--wrap=getauxval,--wrap=uname \
   -lcairo -lpixman-1 -lfontconfig -lexpat -lfreetype -lpng16 -lharfbuzz -lz -llog -landroid \
   -Wl,-z,max-page-size=16384 -Wl,-rpath,'$ORIGIN'

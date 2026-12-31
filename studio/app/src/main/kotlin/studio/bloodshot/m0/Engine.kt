@@ -6,9 +6,10 @@ import android.system.Os
 import android.system.OsConstants
 import java.io.File
 import java.util.concurrent.TimeUnit
+import studio.bloodshot.engine.Native
 import kotlin.concurrent.thread
 
-/** Runs the bundled engine and FFmpeg as separate programs and measures them. */
+/** Runs the bundled engine, as separate programs or inside this process, and FFmpeg, and measures them. */
 class Engine(private val ctx: Context) {
     private val libs = File(ctx.applicationInfo.nativeLibraryDir)
     private val root = File(ctx.filesDir, "m0")
@@ -31,9 +32,8 @@ class Engine(private val ctx: Context) {
             for (name in ctx.assets.list(dir).orEmpty())
                 ctx.assets.open("$dir/$name").use { i -> File(root, "$dir/$name").outputStream().use { i.copyTo(it) } }
         }
-        for (d in listOf("out", "home", "tmp", "bin-sw", "bin-hw")) File(root, d).mkdirs()
-        link("bin-sw/ffmpeg", "libffmpeg.so"); link("bin-hw/ffmpeg", "libffmpeg_mc.so")
-        link("bin-sw/ffprobe", "libffprobe.so"); link("bin-hw/ffprobe", "libffprobe.so")
+        for (d in listOf("out", "home", "tmp", "bin")) File(root, d).mkdirs()
+        link("bin/ffmpeg", "libffmpeg.so"); link("bin/ffprobe", "libffprobe.so")
         File(root, "fonts.conf").writeText(
             "<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"fonts.dtd\"><fontconfig>" +
                 "<dir>$root/fonts</dir><cachedir>$root/tmp/fc</cachedir></fontconfig>")
@@ -46,30 +46,45 @@ class Engine(private val ctx: Context) {
         Os.symlink(File(libs, target).path, f.path)
     }
 
-    fun project(vararg args: String, hw: Boolean = false, timeoutS: Long = 600): Result {
+    /** Runs the timeline tool. With [inApp], everything but FFmpeg runs in this process. */
+    fun project(vararg args: String, inApp: Boolean = false, timeoutS: Long = 600): Result {
         // Without --replace the engine publishes a finished file with a hard link, which Android forbids
         // for apps. With it, the engine renames the file into place instead.
         val writes = args.first() == "still" || args.first() == "render"
-        return run("libproject.so", args.toList() + if (writes) listOf("--replace") else emptyList(), hw, timeoutS)
-    }
-    fun ffmpeg(vararg args: String, timeoutS: Long = 300) =
-        run("libffmpeg.so", listOf("-hide_banner", "-nostdin", "-y") + args, false, timeoutS)
-    fun ffprobe(vararg args: String) = run("libffprobe.so", args.toList(), false, 120)
-
-    private fun run(program: String, args: List<String>, hw: Boolean, timeoutS: Long): Result {
+        val all = args.toList() + if (writes) listOf("--replace") else emptyList()
         // The translator looks programs up by the short name the engine starts them with, relative to the
         // working folder. Real devices don't need this.
-        if (translated && program == "libproject.so") {
-            link("films/ffmpeg", if (hw) "libffmpeg_mc.so" else "libffmpeg.so"); link("films/ffprobe", "libffprobe.so")
-        }
+        if (translated) { link("films/ffmpeg", "libffmpeg.so"); link("films/ffprobe", "libffprobe.so") }
+        return if (inApp) runInApp(all) else run("libproject.so", all, timeoutS)
+    }
+    fun ffmpeg(vararg args: String, timeoutS: Long = 300) =
+        run("libffmpeg.so", listOf("-hide_banner", "-nostdin", "-y") + args, timeoutS)
+    fun ffprobe(vararg args: String) = run("libffprobe.so", args.toList(), 120)
+
+    private fun env(renderer: String) = mapOf(
+        "HOME" to "$root/home", "TMPDIR" to "$root/tmp", "XDG_CACHE_HOME" to "$root/tmp", "PATH" to "$root/bin:/system/bin",
+        "FONTCONFIG_FILE" to "$root/fonts.conf", "BLOODSHOT_PROJECT_RENDER" to File(libs, renderer).path)
+
+    /** The engine can't be stopped from here, so there is no time limit. */
+    private fun runInApp(args: List<String>): Result {
+        for ((k, v) in env("librender_client.so") + mapOf("BLOODSHOT_RENDER_SOCKET" to SOCKET, "BLOODSHOT_CWD" to films.path)) Os.setenv(k, v, true)
+        if (!serving) serving = Native.serve(SOCKET)
+        val log = File(root, "tmp/in-app.txt")
+        val cpu = CpuMeter(self = true)
+        cpu.sample()
+        val t0 = System.nanoTime()
+        var code = 0
+        val t = thread { code = Native.run(0, args.toTypedArray(), log.path) }
+        while (t.isAlive) { t.join(250); cpu.sample() }
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        return Result(code, ms, log.readText(), cpu.seconds() * 1000 / ms.coerceAtLeast(1))
+    }
+
+    private fun run(program: String, args: List<String>, timeoutS: Long): Result {
         val pb = ProcessBuilder(listOf(File(libs, program).path) + args).directory(films).redirectErrorStream(true)
         pb.environment().apply {
-            remove("LD_PRELOAD"); remove("LD_LIBRARY_PATH")
-            put("HOME", "$root/home"); put("TMPDIR", "$root/tmp"); put("XDG_CACHE_HOME", "$root/tmp")
-            put("PATH", "$root/${if (hw) "bin-hw" else "bin-sw"}:/system/bin")
-            put("FONTCONFIG_FILE", "$root/fonts.conf")
-            put("BLOODSHOT_PROJECT_RENDER", File(libs, "libproject_render.so").path)
-            put("REAL_FFMPEG", File(libs, "libffmpeg.so").path)
+            remove("LD_PRELOAD"); remove("LD_LIBRARY_PATH"); remove("BLOODSHOT_RENDER_SOCKET"); remove("BLOODSHOT_CWD")
+            putAll(env("libproject_render.so"))
         }
         val t0 = System.nanoTime()
         val p = pb.start()
@@ -89,8 +104,8 @@ class Engine(private val ctx: Context) {
         return Result(if (done) p.exitValue() else -999, ms, if (done) s else "timed out after ${timeoutS}s\n$s", cpu.seconds() * 1000 / ms.coerceAtLeast(1))
     }
 
-    /** CPU time used by our child programs, sampled from /proc. Slightly low for very short runs. */
-    private class CpuMeter {
+    /** CPU time used by our child programs, and with [self] by this app, sampled from /proc. Slightly low for very short runs. */
+    private class CpuMeter(private val self: Boolean = false) {
         private val me = android.os.Process.myPid()
         private val hz = Os.sysconf(OsConstants._SC_CLK_TCK).toDouble()
         private val first = HashMap<Int, Long>()
@@ -98,12 +113,17 @@ class Engine(private val ctx: Context) {
         fun sample() {
             for (d in File("/proc").listFiles().orEmpty()) {
                 val pid = d.name.toIntOrNull() ?: continue
-                if (pid == me) continue
+                if (pid == me && !self) continue
                 val f = runCatching { File(d, "stat").readText().substringAfterLast(") ").split(' ') }.getOrNull() ?: continue
                 val ticks = (f.getOrNull(11)?.toLongOrNull() ?: continue) + (f.getOrNull(12)?.toLongOrNull() ?: continue)
-                first.putIfAbsent(pid, 0); last[pid] = ticks
+                first.putIfAbsent(pid, if (pid == me) ticks else 0); last[pid] = ticks
             }
         }
         fun seconds() = last.entries.sumOf { it.value - (first[it.key] ?: 0) } / hz
+    }
+
+    private companion object {
+        val SOCKET = "studio.bloodshot.m0.${android.os.Process.myPid()}"
+        @Volatile var serving = false
     }
 }

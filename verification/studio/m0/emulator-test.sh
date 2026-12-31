@@ -56,7 +56,7 @@ else
   wait_done 1500 && good "quick test finishes" || bad "quick test finishes within 25 minutes"
   sleep 2; shot 2-after-quick
   tap "Save test videos" && sleep 6
-  [ "${RENDER:-yes}" = no ] || { n="$(adb shell ls /sdcard/Movies/BloodshotTest 2>/dev/null | grep -c mp4)"; [ "$n" -ge 3 ] && good "$n videos saved to gallery" || bad "videos saved to gallery ($n)"; }
+  [ "${RENDER:-yes}" = no ] || { n="$(adb shell ls /sdcard/Movies/BloodshotTest 2>/dev/null | grep -cE 'mp4|mov')"; [ "$n" -ge 3 ] && good "$n videos saved to gallery" || bad "videos saved to gallery ($n)"; }
   tap "Share report" && sleep 3 && shot 3-share
   adb shell dumpsys activity activities | grep -qiE 'chooser|resolver' && good "share menu opens" || bad "share menu opens"
   adb shell input keyevent KEYCODE_BACK; sleep 2

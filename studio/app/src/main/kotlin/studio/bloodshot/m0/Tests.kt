@@ -31,19 +31,28 @@ class Tests(private val ctx: Context) {
                 "ms" to r.ms, "ssim" to ssim, "cores" to r.cores, "detail" to r.brief)
         }
         // The first run of each film also pays for shader compiling, so whole films come after the stills.
-        for (f in FILMS) for (hw in listOf(false, true)) {
-            note("Film: $f (${if (hw) "hardware" else "software"} encoder)")
-            val mp4 = File(e.out, "$f-${if (hw) "hw" else "sw"}.mp4").apply { delete() }
-            val r = e.project("render", "$f.json", "--engine", "vulkan", "--codec", "h264", "-o", mp4.path, hw = hw)
-            val frames = if (r.ok) frames(mp4) else 0
-            Report.add(s, "S2 film $f, ${if (hw) "hardware" else "software"} encoder", r.ok && frames == 96,
-                "ms" to r.ms, "fps" to frames * 1000.0 / r.ms, "cores" to r.cores, "frames" to frames,
-                "bytes" to mp4.length(), "detail" to if (r.ok && frames == 96) "" else r.brief)
-        }
+        // This FFmpeg has no software H.264 encoder (those are GPL), so ProRes measures drawing without the hardware one.
+        val hwWorks = HashMap<String, Boolean>()
+        for (f in FILMS) for (hw in listOf(false, true)) hwWorks[f] = film(f, hw, false)
         join()
         Report.add(s, "S2 GPU load readable by apps", true, "detail" to listOf(
             "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/kernel/gpu/gpu_busy", "/sys/class/kgsl/kgsl-3d0/gpu_model", "/sys/kernel/gpu/gpu_model")
             .joinToString { p -> p.substringAfterLast('/') + "=" + runCatching { File(p).readText().trim() }.getOrDefault("no access") })
+        // Last, because a graphics crash in here would take the whole app with it.
+        for (f in FILMS) film(f, hwWorks[f] == true, true)
+    }
+
+    private fun film(f: String, hw: Boolean, inApp: Boolean): Boolean {
+        val how = (if (hw) "hardware encoder" else "ProRes") + if (inApp) ", inside the app" else ""
+        note("Film: $f ($how)")
+        val o = File(e.out, "$f-${if (inApp) "app" else if (hw) "hw" else "sw"}.${if (hw) "mp4" else "mov"}").apply { delete() }
+        val r = e.project("render", "$f.json", "--engine", "vulkan", "--codec", if (hw) "h264_mediacodec" else "prores", "-o", o.path, inApp = inApp)
+        val frames = if (r.ok) frames(o) else 0
+        val sound = if (r.ok) e.ffprobe("-v", "error", "-select_streams", "a:0", "-show_entries", "stream=duration", "-of", "csv=p=0", o.path).text.trim().trimEnd(',') else ""
+        val ok = r.ok && frames == 96 && (f != FILMS[2] || (sound.toDoubleOrNull() ?: 0.0) in 3.9..4.1)
+        Report.add("quick", (if (inApp) "S3" else "S2") + " film $f, $how", ok, "ms" to r.ms, "fps" to frames * 1000.0 / r.ms, "cores" to r.cores,
+            "frames" to frames, "soundSeconds" to sound, "bytes" to o.length(), "detail" to if (ok) "" else r.brief)
+        return ok
     }
 
     /** S4: two halves encoded at the same time by the hardware encoder, then joined without re-encoding. */
@@ -82,16 +91,16 @@ class Tests(private val ctx: Context) {
         }
     }
 
-    /** S3: renders one film after another for 20 minutes. Meant to be run with the screen off. */
+    /** S3: draws one film after another inside the app for 20 minutes. Meant to be run with the screen off. */
     fun long(minutes: Int = 20) {
         val s = "long"
         Report.begin(s)
         e.prepare()
         val pm = ctx.getSystemService(PowerManager::class.java)
         val f = FILMS[2]
-        val out = File(e.out, "long.mp4")
-        out.delete()
-        val hw = e.project("render", "$f.json", "--engine", "vulkan", "--codec", "h264", "-o", out.path, hw = true).ok && frames(out) == 96
+        val mp4 = File(e.out, "long.mp4").apply { delete() }
+        val hw = e.project("render", "$f.json", "--engine", "vulkan", "--codec", "h264_mediacodec", "-o", mp4.path).ok && frames(mp4) == 96
+        val out = if (hw) mp4 else File(e.out, "long.mov")
         val start = SystemClock.elapsedRealtime()
         var n = 0; var fails = 0; var off = 0; var last: Engine.Result? = null
         val speeds = ArrayList<Double>()
@@ -99,7 +108,7 @@ class Tests(private val ctx: Context) {
             val min = (SystemClock.elapsedRealtime() - start) / 60_000
             note("Long test: minute $min of $minutes, $n films, $fails failed. Keep the screen off.")
             out.delete()
-            val r = e.project("render", "$f.json", "--engine", "vulkan", "--codec", "h264", "-o", out.path, hw = hw)
+            val r = e.project("render", "$f.json", "--engine", "vulkan", "--codec", if (hw) "h264_mediacodec" else "prores", "-o", out.path, inApp = true)
             last = r; n++
             if (!pm.isInteractive) off++
             if (r.ok) speeds += 96_000.0 / r.ms else { fails++; Report.add(s, "film $n failed", false, "minute" to min, "detail" to r.brief) }

@@ -8,7 +8,7 @@ graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 
 | Test | Question | So far | Still needed |
 |---|---|---|---|
-| S1 | Does the timeline tool build and run from an ordinary app? | Builds without Termux. On the test system it draws all three sample films, as programs and as a library ([run](https://github.com/bhavyakamboj/bloodshot-mobile/actions/runs/52924256579)). Not yet from an ordinary app | Both devices |
+| S1 | Does the timeline tool build and run from an ordinary app? | Builds without Termux. On the test system it draws all three sample films ([run](https://github.com/bhavyakamboj/bloodshot-mobile/actions/runs/52924256579)). Not yet from an ordinary app | Both devices |
 | S2 | Which drawing uses the GPU, and is it correct and faster? | No result | Both devices |
 | S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | Builds as a library with a JNI entry point, and repeated calls in one process work on the test system. Not yet called from Java | An app that loads the library, then both devices |
 | S4 | Do separately encoded segments join cleanly? | No result | Both devices: it needs their hardware encoders |
@@ -37,8 +37,9 @@ was not checked.
 ## Known gaps
 
 - Hardware encoding (`patches/0004-mediacodec.patch`) is tested only as far as the FFmpeg command.
-- The current test app uses Termux's GPL FFmpeg and runs the engine as separate programs. It is for
-  testing only. Moving it to this build is still to do.
+- FFmpeg has no software H.264 encoder without GPL parts, so ProRes stands in where hardware encoding
+  isn't available.
+- FFmpeg always runs as a separate program, also when the engine draws inside the app.
 - If a device's GPU fails, the engine has no complete CPU-only fallback: its CPU mode refuses text
   and shapes. (Reported by the test app work; not checked again here.)
 - Cairo, FriBidi and libexif are LGPL and linked in statically. That must change before a release.

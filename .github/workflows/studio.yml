@@ -6,7 +6,7 @@ name: Studio native builds
 on:
   push:
     branches: ["001-android-film-studio-m0-app"]
-    paths: ["engine/**", "patches/*.patch", "!engine/probe/**", "!engine/versions.lock", "!engine/**.md", "android/android_compat.*", "scripts/apply-patches.sh", ".github/workflows/studio.yml"]
+    paths: ["engine/**", "patches/*.patch", "!engine/probe/**", "!engine/versions.lock", "!engine/**.md", "studio/**", "android/android_compat.*", "scripts/apply-patches.sh", ".github/workflows/studio.yml"]
   workflow_dispatch:
 
 permissions:
@@ -70,7 +70,7 @@ jobs:
           tail -2 termux.log; docker cp -q termux-driver:/data/data/com.termux/files/usr ./termux
       - name: Render on Android 16 system files
         run: |
-          chmod +x bundle/{ffmpeg,ffprobe,project,project_render,host-test}
+          chmod +x bundle/{ffmpeg,ffprobe,project,project_render,render-client,host-test}
           (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) & wait
           sudo -E BLOODSHOT_ANDROID_ROOT=/mnt/ar engine/test/android-root.sh bundle out termux; rc=$?
           sudo chown -R "$(id -u)" out; engine/test/compare.sh out || rc=1
@@ -82,6 +82,73 @@ jobs:
         with:
           name: render-android16
           path: out
+
+  app:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-android-lgpl
+          path: bundle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "9.9.4"
+      - name: Build the test app
+        run: |
+          engine/test/app-files.sh bundle
+          (cd studio && gradle --no-daemon --stacktrace :app:assembleDebug)
+          mkdir dist; cp studio/app/build/outputs/apk/debug/app-debug.apk dist/bloodshot-m0-test.apk
+          want="$(ls studio/app/src/main/jniLibs/arm64-v8a | wc -l)"; got="$(unzip -l dist/*.apk | grep -c 'lib/arm64-v8a/.*\.so')"
+          echo "libraries: $got of $want"; [ "$got" = "$want" ]
+          (cd dist; ls -l; sha256sum *.apk) | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bloodshot-m0-test
+          path: dist
+          retention-days: 14
+
+  # Checks that the app installs, runs and behaves on Android 16. This Intel emulator translates our
+  # ARM code and has software graphics, so it says nothing about phone GPUs, encoders or speed.
+  emulator:
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: bloodshot-m0-test
+          path: app
+      - name: Start the emulator
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          S="$ANDROID_HOME/cmdline-tools/latest/bin"; IMG="system-images;android-36;google_apis;x86_64"
+          (yes || true) | "$S/sdkmanager" --install emulator platform-tools "$IMG" > sdk.log 2>&1 || { tail -20 sdk.log; exit 1; }
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME" out
+          echo no | "$S/avdmanager" create avd -n m0 -k "$IMG" -d pixel_6 --force
+          nohup "$ANDROID_HOME/emulator/emulator" -avd m0 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics \
+            -gpu swiftshader_indirect -memory 6144 -cores 4 -partition-size 8192 > out/emulator.log 2>&1 &
+          export EMU=$! PATH="$ANDROID_HOME/platform-tools:$PATH"
+          timeout 420 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do kill -0 $EMU || exit 1; sleep 3; done' || { tail -30 out/emulator.log; exit 1; }
+          adb shell input keyevent 82; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0
+      - name: Test the app
+        run: bash verification/studio/m0/emulator-test.sh app/bloodshot-m0-test.apk out quick
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator-android16
+          path: out
+          retention-days: 14
 
   unit-tests:
     runs-on: ubuntu-24.04
