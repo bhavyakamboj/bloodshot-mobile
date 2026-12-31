@@ -9,7 +9,7 @@ graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 
 | Test | Question | So far | Still needed |
 |---|---|---|---|
-| S1 | Does the timeline tool build and run from an ordinary app? | Yes on the Galaxy S24 FE: all three sample films draw. Two stills pass the app's check; the third differs only by rounding, see below | OnePlus Pad 3 |
+| S1 | Does the timeline tool build and run from an ordinary app? | Yes on the Galaxy S24 FE: all three sample films draw. All three stills match their references | OnePlus Pad 3 |
 | S2 | Which drawing uses the GPU, and is it correct and faster? | On the Galaxy, all films rendered completely at 1080p, 22 to 43 fps with the hardware encoder. Not yet compared with drawing without the GPU | OnePlus Pad 3, and the comparison |
 | S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | On the Galaxy, all three films render inside the app, 20 to 47 fps | The 20-minute test on both devices |
 | S4 | Do separately encoded segments join cleanly? | Yes on the Galaxy, H.264 and HEVC: 96 of 96 frames, no dip in quality at the join, sound and picture both 4.000 s | OnePlus Pad 3 |
@@ -31,11 +31,13 @@ at 1920x1080 per film. Times include starting the engine.
   or more. Longer films and a warm phone are not measured yet.
 - Target SC-006, twice as fast as drawing without the GPU, is not measured.
 
-**The caption film's still is marked as failed, but the check is at fault.** The app asks for 0.98 SSIM
-and got 0.949. Our FFmpeg on ARM and FFmpeg on a PC turn the same video frame into colours that differ
-by at most 2 steps of 255. That alone, with no drawing at all, gives 0.949 on this test pattern, because
-SSIM overreacts to tiny differences in flat colour. The app should ask for 40 dB PSNR, as the test
-system does; there this still has 51.6 dB. The phone's own picture was not inspected.
+A second run with app `m0-cbd3f9c` passed every check. Stills against their references: 59.0, 51.6 and
+72.4 dB (40 dB is the pass mark). Speeds: 21 to 34 fps with the hardware encoder, 21 to 46 fps inside the
+app. ProRes was slower than the first time, 9 to 14 fps; the cause is not known.
+
+In the first run the caption still was marked as failed. That was the check: SSIM overreacts to tiny
+differences in flat colour. ARM and PC FFmpeg decode the same frame at most 2 steps of 255 apart, and that
+alone scores 0.949. The app now uses PSNR.
 
 ## Galaxy S24 FE, 20-minute test
 
@@ -66,7 +68,6 @@ was not checked.
 
 ## Known gaps
 
-- The app's still check uses SSIM and must change to PSNR (see the Galaxy section).
 - Hardware encoding (`patches/0004-mediacodec.patch`) has run on one phone. Android's emulators can't do it.
 - FFmpeg has no software H.264 encoder without GPL parts, so ProRes stands in where hardware encoding
   isn't available.
