@@ -1,4 +1,7 @@
 Package {
     name: "ios_f2"
     entry: "ios_f2.main"
+    ffi: Ffi {
+        symbols: ["ios_f2_add"]
+    }
 }
