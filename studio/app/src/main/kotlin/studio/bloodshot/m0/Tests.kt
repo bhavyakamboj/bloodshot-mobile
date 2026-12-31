@@ -54,12 +54,16 @@ class Tests(private val ctx: Context) {
             val parts = listOf(0 to 48, 48 to 96)
             val results = arrayOfNulls<Engine.Result>(2)
             parts.mapIndexed { i, (a, b) -> thread {
-                results[i] = e.ffmpeg("-loglevel", "error", "-f", "lavfi", "-i", src, "-vf", "trim=start_frame=$a:end_frame=$b,setpts=PTS-STARTPTS,format=nv12",
+                results[i] = e.ffmpeg("-loglevel", "warning", "-f", "lavfi", "-i", src, "-vf", "trim=start_frame=$a:end_frame=$b,setpts=PTS-STARTPTS,format=nv12",
                     "-c:v", "${codec}_mediacodec", "-b:v", "16M", "-g", "24", File(e.out, "$codec-$i.mp4").path)
             } }.forEach { it.join() }
             val bad = results.firstOrNull { it?.ok != true }
             if (bad != null || results.any { it == null }) {
                 Report.add("quick", "S4 join $codec segments", false, "detail" to "encoding failed: ${bad?.brief}"); continue
+            }
+            val made = parts.indices.map { frames(File(e.out, "$codec-$it.mp4")) }
+            if (made != listOf(48, 48)) {
+                Report.add("quick", "S4 join $codec segments", false, "segmentFrames" to made.toString(), "detail" to "the encoder lost frames: ${results[0]?.brief}"); continue
             }
             val list = File(e.out, "$codec.txt").apply { writeText("file '${e.out}/$codec-0.mp4'\nfile '${e.out}/$codec-1.mp4'\n") }
             val joined = File(e.out, "$codec-joined.mp4").apply { delete() }
@@ -99,7 +103,7 @@ class Tests(private val ctx: Context) {
             last = r; n++
             if (!pm.isInteractive) off++
             if (r.ok) speeds += 96_000.0 / r.ms else { fails++; Report.add(s, "film $n failed", false, "minute" to min, "detail" to r.brief) }
-            if (n % 10 == 1) Report.add(s, "minute $min", r.ok, "fps" to 96_000.0 / r.ms, "cores" to r.cores,
+            if (n % 10 == 1) Report.add(s, "minute $min", r.ok, "fps" to (96_000.0 / r.ms).takeIf { r.ok }, "cores" to r.cores,
                 "thermal" to pm.currentThermalStatus, "batteryC" to batteryC(), "screenOff" to !pm.isInteractive)
             if (fails >= 5) break
         }

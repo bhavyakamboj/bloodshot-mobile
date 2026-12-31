@@ -1,12 +1,14 @@
 name: Studio emulator test
 
 # Runs the M0 test app in Google's Android emulator before it goes on a real device.
-# On its own it tests the newest app built by studio-m0.yml.
+# Called by studio-m0.yml after each build; when only this test changes, it reuses the newest app.
 on:
   push:
     branches: ["001-android-film-studio"]
     paths: ["verification/studio/m0/emulator-test.sh", ".github/workflows/studio-emulator.yml"]
-  workflow_dispatch:
+  workflow_call: # from studio-m0.yml, right after it builds the app
+    inputs:
+      run_id: { type: string, required: true }
 
 permissions:
   contents: read
@@ -33,7 +35,7 @@ jobs:
       - name: Get the newest test app
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          id="$(gh run list -R "$GITHUB_REPOSITORY" -w studio-m0.yml -b "$GITHUB_REF_NAME" -s success -L 1 --json databaseId -q '.[0].databaseId')"
+          id="${{ inputs.run_id }}"; [ -n "$id" ] || id="$(gh run list -R "$GITHUB_REPOSITORY" -w studio-m0.yml -b "$GITHUB_REF_NAME" -s success -L 1 --json databaseId -q '.[0].databaseId')"
           echo "app from run $id"; gh run download "$id" -R "$GITHUB_REPOSITORY" -n bloodshot-m0-test -D app
       - name: Start the emulator
         run: |

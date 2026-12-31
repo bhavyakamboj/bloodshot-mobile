@@ -94,3 +94,10 @@ jobs:
           name: bloodshot-m0-test
           path: dist
           retention-days: 14
+
+  emulator:
+    needs: test-app
+    permissions: { contents: read, actions: read }
+    uses: ./.github/workflows/studio-emulator.yml
+    with:
+      run_id: "${{ github.run_id }}"
