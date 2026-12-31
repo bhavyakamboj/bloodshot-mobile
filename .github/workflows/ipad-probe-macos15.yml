@@ -1,0 +1,22 @@
+name: iPad probe (macos-15 runner check)
+
+on:
+  push:
+    branches: [ipad-f2-feasibility]
+    paths: ['.github/workflows/ipad-probe-macos15.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Report Xcode and SDKs
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphonesimulator --show-sdk-version
