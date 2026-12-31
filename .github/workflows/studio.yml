@@ -6,7 +6,7 @@ name: Studio native builds
 on:
   push:
     branches: ["001-android-film-studio-m0-app"]
-    paths: ["engine/**", "patches/**", "android/android_compat.*", "scripts/apply-patches.sh", ".github/workflows/studio.yml"]
+    paths: ["engine/**", "patches/*.patch", "!engine/probe/**", "!engine/versions.lock", "!engine/**.md", "android/android_compat.*", "scripts/apply-patches.sh", ".github/workflows/studio.yml"]
   workflow_dispatch:
 
 permissions:

@@ -4,5 +4,22 @@ blood-packages     | 0.0.26 | 5e39bf1df33b6f948a10ad29dc8060682bf0233d | https:/
 blood-android-arm64| 0.0.26 | 3340a7c73eb7e97260d87602f862f359abd0e709c88b416cd516c8add15a6823 | https://github.com/patelakash007/Blood-Termux/releases/tag/v0.0.26 (third-party build) | see upstream
 blood-std-src      | 0.0.26 | 2396022ba959e5062ad7d5073a19d5ffe6bce9e8983f47e2b2a707a4cb33e8ca | https://github.com/patelakash007/Blood-Termux/releases/tag/v0.0.26 (third-party build) | see upstream
 wgpu-native        | 29.0.1.1 android-aarch64 | 721741f1b05a20c1738166bedf7a5efb2ba4b382da689526d3fc33de22bdd573 | https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1 | MIT OR Apache-2.0
-# Not yet pinned (T003, T004): Cairo, HarfBuzz, FreeType, Fontconfig, FriBidi, libpng, libexif, GLU, FFmpeg.
-# The S1 probe uses Termux's own packages for these. They are for testing only and never ship.
+# Official compiler and packages, used by engine/build.sh. The third-party compiler above is only for the Termux probe.
+blood-linux-x86_64 | 0.0.26 | 5e39bf1df33b6f948a10ad29dc8060682bf0233d (checked by upstream's scripts/install-toolchain.sh) | https://github.com/anomalyco/blood | see upstream
+wgpu-native        | 29.0.1.1 linux-x86_64, tests only | 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a | https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1 | MIT OR Apache-2.0
+android-ndk        | 29.0.14206865 | installed by sdkmanager | https://dl.google.com/android/repository | Android SDK licence
+# Built by engine/deps/build.sh (static) and engine/ffmpeg/build.sh (shared).
+libpng     | 1.6.59 | 2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5 | https://github.com/pnggroup/libpng | libpng-2.0
+expat      | 2.11.0 | 4b85df712560046e50a272887c0d558ad0c58528dd49fd40cae3630993d4e813 | https://github.com/libexpat/libexpat | MIT
+freetype   | 2.15.0 | 87c7f1f8699b91e89f773f7dcfa505b044e1dae67f62a55d4e29c3afdcac4fb8 | https://github.com/freetype/freetype | FTL OR GPL-2.0 (use FTL)
+harfbuzz   | 15.2.0 | 4e0a74d85b38a5ade5e4556e00d07fbfb9fa6b0ef24816949d46518fea89e2df | https://github.com/harfbuzz/harfbuzz | Old MIT
+fribidi    | 1.0.18 | 01f15887e32a9d84503121e2da031f166ac07ca8e0c350aef2dbbeaad0f75b1d | https://github.com/fribidi/fribidi | LGPL-2.1-or-later
+fontconfig | 2.15.0 | 63a0658d0e06e0fa886106452b58ef04f21f58202ea02a94c39de0d3335d7c0e | https://archive.ubuntu.com/ubuntu/pool/main/f/fontconfig | HPND-style
+pixman     | 0.42.2 | ea1480efada2fd948bc75366f7c349e1c96d3297d09a3fe62626e38e234a625e | https://archive.ubuntu.com/ubuntu/pool/main/p/pixman | MIT
+cairo      | 1.18.0 | 243a0736b978a33dee29f9cca7521733b78a65b5418206fef7bd1c3d4cf10b64 | https://archive.ubuntu.com/ubuntu/pool/main/c/cairo | LGPL-2.1 OR MPL-1.1
+libexif    | 0.6.26 | 4a055ed6575e61ca46c3172be3c753cc16c9becd0f99ec71d58dd0e471476c0c | https://github.com/libexif/libexif | LGPL-2.1-or-later
+glu        | 9.0.2, tessellator only | 24effdfb952453cc00e275e1c82ca9787506aba0282145fff054498e60e19a65 | https://archive.ubuntu.com/ubuntu/pool/main/libg/libglu | SGI-B-2.0
+zimg       | 3.0.6 | be89390f13a5c9b2388ce0f44a5e89364a20c1c57ce46d382b1fcc3967057577 | https://github.com/sekrit-twc/zimg | WTFPL
+ffmpeg     | 8.1.4 | accaca88bdcfa2ee534ab8fbd49c8d6ec204067f203e4113e02dc9c8cb8446b0 | https://github.com/FFmpeg/FFmpeg | LGPL-2.1-or-later (build fails if GPL parts are on)
+# Test system only, never shipped.
+android-16-image   | arm64-v8a 36 r02 | c6194eb8ace128b174ea86b5fbc0c78204147123b3b5ce6d0e3d615a06ad31d1 | https://dl.google.com/android/repository/sys-img/android | Android SDK licence
