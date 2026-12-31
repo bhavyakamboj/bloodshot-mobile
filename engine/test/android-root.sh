@@ -36,7 +36,14 @@ m --bind "$W/data" "$R/data"; m --bind "$W/lc" "$R/linkerconfig"; m --bind /dev 
 rm -rf "$W/data/t"; mkdir -p "$W/data/t/tmp"; cp -R "$BUNDLE/." "$W/data/t/"; cp "$HERE/on-android.sh" "$W/data/t/"
 if [ -n "$TERMUX" ]; then
   mkdir -p "$W/data/data/com.termux/files/usr"; m --bind "$TERMUX" "$R/data/data/com.termux/files/usr"
-  cp -L "$TERMUX/lib/libvulkan.so" "$W/data/t/"
+  # Android's own libraries expect Android-only functions that the desktop-style loader lacks, so a
+  # small libvulkan.so supplies those as stubs and passes everything else on to that loader.
+  LC_ALL=C sed 's/libvulkan\.so\x00/libvulkkr.so\x00/g' "$(realpath "$TERMUX/lib/libvulkan.so")" > "$W/data/t/libvulkkr.so"
+  debugfs -R "dump /system/lib64/libvulkan.so $W/img/libvulkan.so" "$W/img/system.img" 2>/dev/null
+  funcs() { nm -D --defined-only "$1" | awk '$2 ~ /[TW]/{sub(/@.*/,"",$3); print $3}' | sort -u; }
+  comm -23 <(funcs "$W/img/libvulkan.so") <(funcs "$W/data/t/libvulkkr.so") | awk '{print "long " $1 "(void) { return 0; }"}' > "$W/img/vulkan.c"
+  echo "stubbed Android-only Vulkan functions: $(wc -l < "$W/img/vulkan.c")"
+  ${ANDROID_CC:-cc} -shared -fPIC -nostdlib -w -fno-builtin -Wl,-soname,libvulkan.so -Wl,--no-as-needed "$W/img/vulkan.c" "$W/data/t/libvulkkr.so" -o "$W/data/t/libvulkan.so"
 fi
 # wgpu also starts OpenGL ES, and Android's libEGL aborts the program when the system has no GPU
 # driver at all. Phones have one. Here a stand-in answers "no display" so that Vulkan gets its turn.
