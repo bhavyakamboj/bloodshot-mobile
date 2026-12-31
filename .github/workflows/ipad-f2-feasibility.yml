@@ -1,0 +1,43 @@
+name: iPad F2 feasibility (Blood to iOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ipad-f2-feasibility]
+    paths: ['feasibility/ios-f2/**', '.github/workflows/ipad-f2-feasibility.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  ios-static-lib:
+    runs-on: macos-14
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood 0.0.28 (macOS arm64, pinned SHA-256)
+        run: |
+          set -euo pipefail
+          curl -fsSL -o blood.tgz https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-macos-arm64.tar.gz
+          echo "67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1  blood.tgz" | shasum -a 256 -c -
+          mkdir -p "$HOME/blood" && tar -xzf blood.tgz -C "$HOME/blood"
+          echo "$HOME/blood/bin" >> "$GITHUB_PATH"
+          find "$HOME/blood" -maxdepth 2 -name blood -type f
+
+      - name: Show Xcode SDKs
+        run: xcrun --sdk iphonesimulator --show-sdk-path && xcrun --sdk iphoneos --show-sdk-path
+
+      - name: Build for iOS simulator and device
+        working-directory: feasibility/ios-f2
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          blood build --target ios-sim-arm64 --emit staticlib -o out/libios_f2_sim.a
+          blood build --target ios-arm64 --emit staticlib -o out/libios_f2_device.a
+          ls -l out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-f2-static-libs
+          path: feasibility/ios-f2/out/

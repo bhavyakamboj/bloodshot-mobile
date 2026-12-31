@@ -1,0 +1,6 @@
+/// F2 feasibility: a tiny Blood program built as a static library for iOS.
+namespace ios_f2
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("ios f2 ok\n")?
+}

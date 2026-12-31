@@ -1,0 +1,4 @@
+Package {
+    name: "ios_f2"
+    entry: "ios_f2.main"
+}
