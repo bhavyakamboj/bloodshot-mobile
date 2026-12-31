@@ -1,7 +1,8 @@
 # M0 feasibility report (T015)
 
 **Draft, 31 December 2026. No go or no-go yet.** The quick test has run on the Galaxy S24 FE. Still
-missing: the 20-minute test, everything on the OnePlus Pad 3, and the assistant apps (S5).
+missing: the 20-minute test, and the assistant apps (S5). The OnePlus Pad 3 isn't available, so nothing
+here covers it.
 
 "Test system" below means Google's Android 16 system files running on an ARM server with software
 graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
@@ -35,6 +36,13 @@ and got 0.949. Our FFmpeg on ARM and FFmpeg on a PC turn the same video frame in
 by at most 2 steps of 255. That alone, with no drawing at all, gives 0.949 on this test pattern, because
 SSIM overreacts to tiny differences in flat colour. The app should ask for 40 dB PSNR, as the test
 system does; there this still has 51.6 dB. The phone's own picture was not inspected.
+
+## Galaxy S24 FE, 20-minute test
+
+The first try, with app `m0-55b833a`, stopped after 11 to 20 films. The likely cause is a leak: every film
+drawn inside the app left about 140 MB behind, 3.6 GB after 25 films on the test system. The engine
+keeps its graphics device per thread, and the app used a new thread for each film. Since `cbd3f9c` it
+reuses one, and the test system holds 288 MB after both 5 and 25 films. The phone test has to be repeated.
 
 ## Drawing on the test system
 
