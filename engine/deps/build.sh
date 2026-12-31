@@ -108,4 +108,22 @@ have zimg || { fetch zimg be89390f13a5c9b2388ce0f44a5e89364a20c1c57ce46d382b1fcc
       --disable-shared --enable-static --with-pic CC="$BIN/aarch64-linux-android$API-clang" CXX="$BIN/aarch64-linux-android$API-clang++" \
       AR="$BIN/llvm-ar" RANLIB="$BIN/llvm-ranlib" && run zimg make -j "$JOBS" install )
   sed -i "s/^Libs:.*/Libs: -L\${libdir} -lzimg -lc++_static -lc++abi -lm/" "$PREFIX/lib/pkgconfig/zimg.pc"; mark zimg; }
+have desktop || { mkdir -p "$SRC/desktop"
+  # The engine's offscreen GPU path lives in its Linux desktop shell, which only compiles when the
+  # Wayland, XCB and xkbcommon headers exist. Android has no such desktop, so use the headers and
+  # link stand-ins that name themselves and abort. Offscreen rendering must never call them.
+  # Needs the host packages libwayland-dev libxcb1-dev libxkbcommon-dev for headers and symbol names.
+  H="${GL_HEADERS:-/usr/include}"; HL="$(dirname "$(gcc -print-file-name=libwayland-client.so)")"
+  cp "$H"/wayland-*.h "$PREFIX/include/"; rm -f "$PREFIX/include"/wayland-{server,egl,cursor}*.h
+  mkdir -p "$PREFIX/include/xcb"; cp "$H"/xcb/{xcb,xcbext,xproto,bigreq,xc_misc}.h "$PREFIX/include/xcb/"; cp -r "$H/xkbcommon" "$PREFIX/include/"
+  for l in wayland-client xcb xkbcommon; do
+    { printf '#include <stdio.h>\n#include <stdlib.h>\n'
+      nm -D --defined-only "$HL/lib$l.so" | sed 's/@.*//' | awk '
+        $2=="T" && $3=="xkb_context_new" {print "void *xkb_context_new(int f) { (void)f; return NULL; }"; next}  # opened, never used, offscreen
+        $2=="T" && /^[^ ]* T xkb_.*_unref$/ {printf "void %s(void *p) { (void)p; }\n",$3; next}
+        $2=="T" {printf "void %s(void) { fputs(\"bloodshot: desktop call %s on Android\\n\", stderr); abort(); }\n",$3,$3}
+        $2 ~ /[DRB]/ && $3 !~ /^_/ {printf "const void *const %s[8] = {0};\n",$3}'; } > "$SRC/desktop/$l.c"
+    run desktop "$BIN/aarch64-linux-android$API-clang" -c -O2 -fPIC -ffunction-sections -fno-builtin "$SRC/desktop/$l.c" -o "$SRC/desktop/$l.o"
+    rm -f "$PREFIX/lib/lib$l.a"; run desktop "$BIN/llvm-ar" rcs "$PREFIX/lib/lib$l.a" "$SRC/desktop/$l.o"
+  done; mark desktop; }
 echo "done: $PREFIX"

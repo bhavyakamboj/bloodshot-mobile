@@ -17,14 +17,17 @@ mkdir -p "$W/dl" "$W/log"
 [ -f "$F" ] || curl -fsSL --retry 3 -o "$F" "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/$VER.tar.gz"
 echo "$SHA  $F" | sha256sum -c --quiet - || { echo "checksum mismatch: ffmpeg" >&2; exit 1; }
 rm -rf "$S"; mkdir -p "$S"; tar -xf "$F" -C "$S" --strip-components=1
-cd "$S"
+# Programs and libraries look for each other in their own folder. A linker response file keeps
+# $ORIGIN safe from the several rounds of shell and make quoting.
+echo '-rpath=$ORIGIN' > "$W/rpath.rsp"
+cd "$S"; echo "${VER#n}" > VERSION  # otherwise it reports this repository's commit
 # shellcheck disable=SC2086
 PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" ./configure --prefix="$PREFIX" --target-os=android --arch=aarch64 --cpu=armv8-a \
   --enable-cross-compile --cc="$BIN/aarch64-linux-android$API-clang" --cxx="$BIN/aarch64-linux-android$API-clang++" \
   --ar="$BIN/llvm-ar" --nm="$BIN/llvm-nm" --ranlib="$BIN/llvm-ranlib" --strip="$BIN/llvm-strip" --pkg-config=pkg-config \
   --enable-shared --disable-static --enable-pic --disable-doc --disable-ffplay --disable-network --disable-autodetect \
   --enable-zlib --enable-jni --enable-mediacodec --enable-libzimg --disable-vulkan --disable-indevs --disable-outdevs \
-  --extra-ldflags="-Wl,-z,max-page-size=16384" --extra-ldexeflags="-Wl,-rpath,\$\$ORIGIN" ${FFMPEG_EXTRA:-} > "$L" 2>&1 \
+  --extra-ldflags="-Wl,-z,max-page-size=16384 -Wl,@$W/rpath.rsp" ${FFMPEG_EXTRA:-} > "$L" 2>&1 \
   || { tail -n 20 "$L" ffbuild/config.log >&2; exit 1; }
 # Licence gate: stop if anything GPL, version 3 or non-free is enabled.
 bad="$(grep -E '^#define CONFIG_(GPL|NONFREE|VERSION3|GPLV3|LGPLV3|LIBX264|LIBX265|LIBXVID|LIBFDK_AAC) 1$' config.h || true)"
@@ -35,4 +38,7 @@ done
 make -j "${JOBS:-$(nproc)}" >> "$L" 2>&1 || { tail -n 30 "$L" >&2; exit 1; }
 make install >> "$L" 2>&1
 grep '^License' "$L"; "$BIN/llvm-strip" "$PREFIX/bin/ffmpeg" "$PREFIX/bin/ffprobe" "$PREFIX"/lib/lib{av,sw}*.so
+for f in "$PREFIX/bin/ffmpeg" "$PREFIX/lib/libavcodec.so"; do
+  "$BIN/llvm-readelf" -d "$f" | grep -qF '[$ORIGIN]' || { echo "$f: wrong library path" >&2; exit 1; }
+done
 ls -l "$PREFIX/bin/ffmpeg" "$PREFIX/bin/ffprobe" "$PREFIX"/lib/lib{av,sw}*.so
