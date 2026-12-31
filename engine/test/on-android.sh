@@ -34,5 +34,8 @@ if [ -n "$GPU" ]; then
     step render-$b project render $f --engine vulkan --codec prores --from f24 --to f48 -o $O/$b.mov
     step frames-$b count24 $O/$b.mov
   done
+  # A long render draws many films in one process, so one process has to be able to.
+  step soak in_process $O/log/lib-soak.txt 0 --times 25 render 03-particles-music.json --engine vulkan --codec prores --from f24 --to f28 -o $O/soak.mov --replace
+  sed -n '1p;5p;10p;15p;20p;25p' $O/log/soak.log
 fi
 exit $bad

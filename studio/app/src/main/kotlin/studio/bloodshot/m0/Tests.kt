@@ -28,9 +28,9 @@ class Tests(private val ctx: Context) {
             note("Still: $f")
             val png = File(e.out, "$f.png").apply { delete() }
             val r = e.project("still", "$f.json", "--engine", "vulkan", "--at", "f48", "-o", png.path)
-            val ssim = if (r.ok) ssim(png.path, File(e.refs, "$f-f48.png").path) else null
-            Report.add(s, "S1 still $f matches reference", r.ok && (ssim ?: 0.0) >= 0.98,
-                "ms" to r.ms, "ssim" to ssim, "cores" to r.cores, "detail" to r.brief)
+            val psnr = if (r.ok) psnr(png.path, File(e.refs, "$f-f48.png").path) else null
+            Report.add(s, "S1 still $f matches reference", r.ok && (psnr ?: 0.0) >= 40,
+                "ms" to r.ms, "psnr" to psnr, "cores" to r.cores, "detail" to r.brief)
         }
         // The first run of each film also pays for shader compiling, so whole films come after the stills.
         // This FFmpeg has no software H.264 encoder (those are GPL), so ProRes measures drawing without the hardware one.
@@ -110,13 +110,14 @@ class Tests(private val ctx: Context) {
             val min = (SystemClock.elapsedRealtime() - start) / 60_000
             note("Long test: minute $min of $minutes, $n films, $fails failed. Keep the screen off.")
             out.delete()
+            Report.mark(s, "started film ${n + 1} in minute $min", *e.held())  // stays in the report if the app is closed here
             val r = e.project("render", "$f.json", "--engine", "vulkan", "--codec", if (hw) "h264_mediacodec" else "prores", "-o", out.path, inApp = true)
             last = r; n++
             if (!pm.isInteractive) off++
             if (r.ok) speeds += 96_000.0 / r.ms else { fails++; Report.add(s, "film $n failed", false, "minute" to min, "detail" to r.brief) }
             if (n % 10 == 1) Report.add(s, "minute $min", r.ok, "fps" to (96_000.0 / r.ms).takeIf { r.ok }, "cores" to r.cores,
-                "thermal" to pm.currentThermalStatus, "batteryC" to batteryC(), "screenOff" to !pm.isInteractive)
-            if (fails >= 5) break
+                "thermal" to pm.currentThermalStatus, "batteryC" to batteryC(), "screenOff" to !pm.isInteractive, *e.held())
+            if (fails >= 5 || Engine.stuck) break
         }
         val ran = (SystemClock.elapsedRealtime() - start) / 60_000.0
         val offShare = if (n > 0) off.toDouble() / n else 0.0
@@ -150,7 +151,9 @@ class Tests(private val ctx: Context) {
 
     private fun frames(f: File) = e.ffprobe("-v", "error", "-select_streams", "v:0", "-count_frames", "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", f.path)
         .text.trim().trimEnd(',').toIntOrNull() ?: 0
-    private fun ssim(a: String, b: String) = Regex("All:([0-9.]+)").find(e.ffmpeg("-i", a, "-i", b, "-lavfi", "ssim", "-f", "null", "-").text)?.groupValues?.get(1)?.toDoubleOrNull()
+    /** 40 dB or more looks the same. SSIM isn't used: on flat colours it marks down differences nobody can see. */
+    private fun psnr(a: String, b: String) = Regex("average:([0-9.]+|inf)").find(e.ffmpeg("-i", a, "-i", b, "-lavfi", "[0]format=rgb24[a];[1]format=rgb24[b];[a][b]psnr", "-f", "null", "-").text)
+        ?.groupValues?.get(1)?.let { if (it == "inf") 100.0 else it.toDoubleOrNull() }
     private fun batteryC() = (ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
 
     companion object { const val PACKET_TITLE = "Made on my phone" }
