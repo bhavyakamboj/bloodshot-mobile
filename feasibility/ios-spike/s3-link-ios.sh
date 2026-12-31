@@ -13,16 +13,20 @@ BLOOD_SHA="67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1"
 rm -rf "$DIR" && mkdir -p "$DIR/blood" "$DIR/out" "$DIR/obj" && cd "$DIR" || { echo "RESULT: FAIL at folder"; exit 1; }
 echo "== 1. iOS simulator runtimes installed"
 xcrun simctl list runtimes 2>/dev/null | grep -i "ios" || echo "  NONE found. A runtime is needed to draw a film. Not installed by this script."
-echo "== 2. Source and Blood 0.0.28"
+echo "== 2. Source, Blood 0.0.28, and the Blood 0.0.26 toolchain that the upstream source pins"
 git init -q up && git -C up fetch -q --depth 1 https://github.com/anomalyco/bloodshot.git "$UP_REF" && git -C up checkout -q --detach FETCH_HEAD || { echo "RESULT: FAIL at fetch"; exit 1; }
 git clone -q --depth 1 --branch ipad-spike-metal https://github.com/bhavyakamboj/bloodshot-mobile.git spike || { echo "RESULT: FAIL at spike clone"; exit 1; }
+# The engine host module (bloodshot.android_host) is added by the Android branch's patch 0003.
+curl -fsSL https://raw.githubusercontent.com/bhavyakamboj/bloodshot-mobile/e56939a4b9cfa084aba0dcada57ccdacbf841ce6/patches/0003-android-app-host.patch -o "$DIR/p3.patch" && git -C "$DIR/up" apply "$DIR/p3.patch" && echo "  applied patch 0003 (android_host)" || { echo "RESULT: FAIL at patch 0003"; exit 1; }
 curl -fsSL -o blood.tgz "$BLOOD_URL" && echo "$BLOOD_SHA  blood.tgz" | shasum -a 256 -c - >/dev/null && tar -xzf blood.tgz -C blood && xattr -dr com.apple.quarantine "$DIR/blood" 2>/dev/null
 BL="$DIR/blood/blood"; "$BL" --version | head -1
+"$BL" toolchain install 0.0.26 > "$DIR/toolchain-26.log" 2>&1; echo "  toolchain 0.0.26 install: exit $? (log: $DIR/toolchain-26.log)"
+export BLOOD_TOOLCHAIN_AUTO=1
 echo "== 3. Blood: engine host for iOS (bloodshot.android_host)"
 cd "$DIR/up" || exit 1
 for t in ios-sim-arm64 ios-arm64; do
   "$BL" build --target "$t" --emit staticlib --emit-header "$DIR/out/bloodshot_ios.h" bloodshot.android_host -o "$DIR/out/libbloodshot_$t.a" > "$DIR/blood-$t.log" 2>&1
-  echo "  $t: exit $? (log: $DIR/blood-$t.log)"; grep -m5 "error" "$DIR/blood-$t.log" | sed 's/^/      /'
+  rc=$?; echo "  $t: exit $rc (log: $DIR/blood-$t.log)"; head -12 "$DIR/blood-$t.log" | sed 's/^/      /'
 done
 cd "$DIR/up/src" || exit 1
 echo "== 4. Apply the iPadOS port and the IOSurface include change, then compile mac/*.m for the simulator"
@@ -31,13 +35,13 @@ grep -l 'IOSurface/IOSurface.h' mac/*.m | xargs sed -i '' 's#IOSurface/IOSurface
 SIM_SDK="$(xcrun --sdk iphonesimulator --show-sdk-path)"; ok=0; bad=0
 for f in mac/*.m; do
   o="$DIR/obj/$(basename "$f" .m).o"
-  if xcrun clang -std=c23 -fobjc-arc -c -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -I. -Imac -o "$o" "$f" >> "$DIR/compile-sim.log" 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); fi
+  if xcrun clang -std=c23 -fobjc-arc -c -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -I. -Imac -o "$o" "$f" >> "$DIR/compile-sim.log" 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "  FAIL $f"; grep "error:" "$DIR/compile-sim.log" | grep "^$f:\|^mac/$(basename "$f"):" | head -2 | sed 's/^/      /'; fi
 done
 echo "  objects: $ok built, $bad failed (log: $DIR/compile-sim.log)"
 echo "== 5. Link check (lists undefined symbols; does not run anything)"
-objs=("$DIR"/obj/*.o)
+objs=("$DIR"/obj/*.o "$DIR/out/libbloodshot_ios-sim-arm64.a")
 xcrun clang -dynamiclib -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -o "$DIR/out/libbloodshot_mac_port_sim.dylib" "${objs[@]}" \
-  -Wl,-undefined,dynamic_lookup -framework Foundation -framework Metal -framework MetalKit -framework CoreText -framework CoreGraphics \
+  -framework Foundation -framework Metal -framework MetalKit -framework CoreText -framework CoreGraphics \
   -framework ImageIO -framework VideoToolbox -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface \
   -framework Accelerate -framework UniformTypeIdentifiers -lz > "$DIR/link.log" 2>&1
 echo "  link exit $? (log: $DIR/link.log)"
