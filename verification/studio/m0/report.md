@@ -8,9 +8,9 @@ graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 
 | Test | Question | So far | Still needed |
 |---|---|---|---|
-| S1 | Does the timeline tool build and run from an ordinary app? | Builds without Termux. On the test system it draws all three sample films ([run](https://github.com/bhavyakamboj/bloodshot-mobile/actions/runs/52924256579)). Not yet from an ordinary app | Both devices |
+| S1 | Does the timeline tool build and run from an ordinary app? | Builds without Termux. On the test system it draws all three sample films ([run](https://github.com/bhavyakamboj/bloodshot-mobile/actions/runs/52926900988)). Not yet from an ordinary app | Both devices |
 | S2 | Which drawing uses the GPU, and is it correct and faster? | No result | Both devices |
-| S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | Builds as a library with a JNI entry point, and repeated calls in one process work on the test system. Not yet called from Java | An app that loads the library, then both devices |
+| S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | On the test system all three films draw inside one process, with the same match to the references. The test app runs its 20-minute test this way | The emulator result, then both devices |
 | S4 | Do separately encoded segments join cleanly? | No result | Both devices: it needs their hardware encoders |
 | S5 | Do Claude, ChatGPT and Gemini accept our film packets? | No result | 10 tries per app, by hand |
 
