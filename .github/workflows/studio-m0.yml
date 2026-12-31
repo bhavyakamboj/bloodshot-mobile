@@ -35,6 +35,7 @@ jobs:
           '
           docker start -a s1; rc=$?
           docker cp s1:/data/data/com.termux/files/home/out ./out || mkdir -p out
+          sudo chown -R "$(id -u):$(id -g)" out && chmod -R u+rwX out  # Termux files are private to its user
           { echo '### S1 (Termux container)'; echo '```'; cat out/summary.tsv 2>/dev/null || echo 'no summary: container setup failed'; cat out/binaries.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - uses: actions/upload-artifact@v4
