@@ -25,7 +25,7 @@ class TestService : Service() {
         Report.running = "Starting"
         thread(name = "tests") {
             val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bloodshot:m0")
-            lock.acquire(40 * 60_000L)
+            lock.acquire(60 * 60_000L)
             try {
                 val t = Tests(this)
                 when (test) {

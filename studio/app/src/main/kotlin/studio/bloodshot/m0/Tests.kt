@@ -13,6 +13,8 @@ private val FILMS = listOf("01-type-shapes", "02-video-caption", "03-particles-m
 
 class Tests(private val ctx: Context) {
     private val e = Engine(ctx)
+    /** The emulator test splits the films over several emulators by naming one in this file. Normally all run. */
+    private val films = File(ctx.filesDir, "only-film").takeIf { it.exists() }?.readText()?.trim().let { only -> FILMS.filter { only == null || it == only } }
     private fun note(s: String) { Report.running = s }
 
     /** S1, S2 and S4: about 2 to 5 minutes. */
@@ -22,7 +24,7 @@ class Tests(private val ctx: Context) {
         e.prepare()
         note("Starting the timeline tool")
         e.project("schema", "--index").let { Report.add(s, "S1 timeline tool starts", it.ok, "ms" to it.ms, "detail" to if (it.ok) "" else it.brief) }
-        for (f in FILMS) {
+        for (f in films) {
             note("Still: $f")
             val png = File(e.out, "$f.png").apply { delete() }
             val r = e.project("still", "$f.json", "--engine", "vulkan", "--at", "f48", "-o", png.path)
@@ -31,7 +33,7 @@ class Tests(private val ctx: Context) {
                 "ms" to r.ms, "ssim" to ssim, "cores" to r.cores, "detail" to r.brief)
         }
         // The first run of each film also pays for shader compiling, so whole films come after the stills.
-        for (f in FILMS) for (hw in listOf(false, true)) {
+        for (f in films) for (hw in listOf(false, true)) {
             note("Film: $f (${if (hw) "hardware" else "software"} encoder)")
             val mp4 = File(e.out, "$f-${if (hw) "hw" else "sw"}.mp4").apply { delete() }
             val r = e.project("render", "$f.json", "--engine", "vulkan", "--codec", "h264", "-o", mp4.path, hw = hw)
@@ -40,7 +42,7 @@ class Tests(private val ctx: Context) {
                 "ms" to r.ms, "fps" to frames * 1000.0 / r.ms, "cores" to r.cores, "frames" to frames,
                 "bytes" to mp4.length(), "detail" to if (r.ok && frames == 96) "" else r.brief)
         }
-        join()
+        if (FILMS[0] in films) join()
         Report.add(s, "S2 GPU load readable by apps", true, "detail" to listOf(
             "/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage", "/sys/kernel/gpu/gpu_busy", "/sys/class/kgsl/kgsl-3d0/gpu_model", "/sys/kernel/gpu/gpu_model")
             .joinToString { p -> p.substringAfterLast('/') + "=" + runCatching { File(p).readText().trim() }.getOrDefault("no access") })

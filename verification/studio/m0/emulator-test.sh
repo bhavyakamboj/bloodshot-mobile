@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Drives the M0 test app in a running emulator the way a person would, and collects the evidence.
-# usage: [RENDER=no] emulator-test.sh <apk> <output-dir> [quick|long]
+# usage: [RENDER=no] [FILM=<name>] emulator-test.sh <apk> <output-dir> [quick|long]
 # RENDER=no: this emulator's graphics driver can't run the engine, so only judge the app around it.
+# FILM: test only this film, so that several emulators can share the work. Default: all three.
 # An emulator proves the app installs, runs and behaves. It says nothing about phone GPUs, hardware
 # encoders, heat or speed.
 set -uo pipefail
@@ -45,6 +46,10 @@ adb install -r -g "$APK" > "$OUT/install.txt" 2>&1 && good install || { cat "$OU
 adb shell am start -W -n $PKG/.MainActivity > "$OUT/start.txt"; sleep 5; shot 1-opened
 adb shell pidof $PKG >/dev/null && good "app opens" || bad "app opens"
 
+if [ -n "${FILM:-}" ]; then
+  adb shell "run-as $PKG sh -c 'mkdir -p files && echo $FILM > files/only-film'"
+  [ "$(adb shell run-as $PKG cat files/only-film | tr -d '\r')" = "$FILM" ] && good "film chosen: $FILM" || bad "film chosen: $FILM"
+fi
 if [ "$MODE" = long ]; then
   tap "2. 20-minute" && good "long test button" || bad "long test button"
   sleep 3; busy && good "long test starts" || bad "long test starts"
@@ -53,10 +58,10 @@ if [ "$MODE" = long ]; then
   adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 2; SECTION=long
 else
   tap "1. Quick" && good "quick test button" || bad "quick test button"
-  wait_done 1500 && good "quick test finishes" || bad "quick test finishes within 25 minutes"
+  wait_done 2700 && good "quick test finishes" || bad "quick test finishes within 45 minutes"
   sleep 2; shot 2-after-quick
   tap "Save test videos" && sleep 6
-  [ "${RENDER:-yes}" = no ] || { n="$(adb shell ls /sdcard/Movies/BloodshotTest 2>/dev/null | grep -c mp4)"; [ "$n" -ge 3 ] && good "$n videos saved to gallery" || bad "videos saved to gallery ($n)"; }
+  [ "${RENDER:-yes}" = no ] || { n="$(adb shell ls /sdcard/Movies/BloodshotTest 2>/dev/null | grep -c mp4)"; [ "$n" -ge "$([ -n "${FILM:-}" ] && echo 1 || echo 3)" ] && good "$n videos saved to gallery" || bad "videos saved to gallery ($n)"; }
   tap "Share report" && sleep 3 && shot 3-share
   adb shell dumpsys activity activities | grep -qiE 'chooser|resolver' && good "share menu opens" || bad "share menu opens"
   adb shell input keyevent KEYCODE_BACK; sleep 2
@@ -69,7 +74,7 @@ adb pull /sdcard/Movies/BloodshotTest "$OUT/videos" >/dev/null 2>&1
 adb logcat -d -b crash > "$OUT/crash.txt"; adb logcat -d > "$OUT/logcat.txt"
 { [ "${RENDER:-yes}" = yes ] && grep -q "$PKG" "$OUT/crash.txt" || grep -q "Process: $PKG" "$OUT/crash.txt"; } && bad "no crashes" || good "no crashes"
 echo "== report"
-python3 -I - "$OUT/report.json" "$SECTION" "${RENDER:-yes}" <<'PY' || fail=1
+python3 -I - "$OUT/report.json" "$SECTION" "${RENDER:-yes}" "${FILM:-}" <<'PY' || fail=1
 import json,sys
 try: r=json.load(open(sys.argv[1]))
 except Exception as x: print('FAIL no readable report:',x); sys.exit(1)
@@ -79,6 +84,11 @@ for o in rows:
     # The emulator has no hardware encoder, so those results are shown but don't decide the outcome.
     info='hardware encoder' in o['name'] or o['name'].startswith('S4') or (sys.argv[3]=='no' and o['name']!='S1 timeline tool starts'); bad+=not o['ok'] and not info
     print('PASS' if o['ok'] else 'info' if info else 'FAIL',o['name'],{k:v for k,v in o.items() if k not in('name','ok') and v not in('',None)})
+# A film that never ran must not count as a pass.
+if sys.argv[2]=='quick':
+    for f in [sys.argv[4]] if sys.argv[4] else ['01-type-shapes','02-video-caption','03-particles-music']:
+        for want in ('S1 still '+f,'S2 film '+f+', software'):
+            if not any(o['name'].startswith(want) for o in rows): print('FAIL missing:',want); bad+=1
 print(len(rows),'checks,',bad,'failed'); sys.exit(1 if bad or not rows else 0)
 PY
 exit $fail
