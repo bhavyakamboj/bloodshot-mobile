@@ -20,8 +20,11 @@ git clone -q --depth 1 --branch ipad-spike-metal https://github.com/bhavyakamboj
 curl -fsSL https://raw.githubusercontent.com/bhavyakamboj/bloodshot-mobile/e56939a4b9cfa084aba0dcada57ccdacbf841ce6/patches/0003-android-app-host.patch -o "$DIR/p3.patch" && git -C "$DIR/up" apply "$DIR/p3.patch" && echo "  applied patch 0003 (android_host)" || { echo "RESULT: FAIL at patch 0003"; exit 1; }
 curl -fsSL -o blood.tgz "$BLOOD_URL" && echo "$BLOOD_SHA  blood.tgz" | shasum -a 256 -c - >/dev/null && tar -xzf blood.tgz -C blood && xattr -dr com.apple.quarantine "$DIR/blood" 2>/dev/null
 BL="$DIR/blood/blood"; "$BL" --version | head -1
-"$BL" toolchain install 0.0.26 > "$DIR/toolchain-26.log" 2>&1; echo "  toolchain 0.0.26 install: exit $? (log: $DIR/toolchain-26.log)"
-export BLOOD_TOOLCHAIN_AUTO=1
+# Upstream's own script installs the pinned Blood 0.0.26 toolchain, the pkg/ui snapshot and the std store.
+(cd "$DIR/up" && bash scripts/install-toolchain.sh) > "$DIR/toolchain-26.log" 2>&1; echo "  install-toolchain.sh: exit $? (log: $DIR/toolchain-26.log)"
+TC26="$DIR/up/.toolchain/blood-0.0.26-5e39bf1df/bin"
+[ -x "$TC26/blood" ] || { echo "RESULT: FAIL at toolchain 0.0.26 (see $DIR/toolchain-26.log)"; exit 1; }
+BL="$TC26/blood"; export BLOOD_STD_STORE="$TC26/std-store"
 echo "== 3. Blood: engine host for iOS (bloodshot.android_host)"
 cd "$DIR/up" || exit 1
 for t in ios-sim-arm64 ios-arm64; do
