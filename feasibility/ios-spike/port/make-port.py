@@ -80,11 +80,14 @@ SHIM_SESSION = ("#include <TargetConditionals.h>\n#if !TARGET_OS_OSX\n"
                 "#define CGSessionCopyCurrentDictionary() ((CFDictionaryRef)NULL)\n"
                 "#define kCGSessionOnConsoleKey CFSTR(\"kCGSessionOnConsoleKey\")\n"
                 "#define kCGSessionLoginDoneKey CFSTR(\"kCGSessionLoginDoneKey\")\n#endif\n")
-SHIM_FONT = ("#include <TargetConditionals.h>\n#if !TARGET_OS_OSX\n"
-             "#define kCTFontCollectionDisallowAutoActivationOption CFSTR(\"kCTFontCollectionDisallowAutoActivationOption\")\n#endif\n")
+# The SDK declares this constant on iOS as unavailable, so a macro with the same name clashes with it.
+# Use a separate name instead, and only at the one use site.
+SHIM_FONT = ("#include <TargetConditionals.h>\n#if TARGET_OS_OSX\n"
+             "#define BS_FONT_DISALLOW_KEY kCTFontCollectionDisallowAutoActivationOption\n#else\n"
+             "#define BS_FONT_DISALLOW_KEY CFSTR(\"kCTFontCollectionDisallowAutoActivationOption\")\n#endif\n")
 def load_out(name):  # shims go on top of the edits already written, not on a fresh copy
     with open(os.path.join(out, name), encoding="utf-8") as f:
         return f.read()
 n = "avwriter_slots_mac.m"; save(n, SHIM_SESSION + load_out(n))
-n = "project_os_mac.m"; save(n, SHIM_FONT + load_out(n))
+n = "project_os_mac.m"; t = load_out(n); t = sub1(t, "kCTFontCollectionDisallowAutoActivationOption };", "BS_FONT_DISALLOW_KEY };", n); save(n, SHIM_FONT + t)
 print("ok:", out)
