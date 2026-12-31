@@ -10,7 +10,7 @@ graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 | Test | Question | So far | Still needed |
 |---|---|---|---|
 | S1 | Does the timeline tool build and run from an ordinary app? | Yes on the Galaxy S24 FE: all three sample films draw. All three stills match their references | OnePlus Pad 3 |
-| S2 | Which drawing uses the GPU, and is it correct and faster? | On the Galaxy, all films rendered completely at 1080p, 22 to 43 fps with the hardware encoder. Not yet compared with drawing without the GPU | OnePlus Pad 3, and the comparison |
+| S2 | Which drawing uses the GPU, and is it correct and faster? | On the Galaxy, all films rendered completely at 1080p, 22 to 43 fps with the hardware encoder. All their drawing needs Vulkan: the engine's two other modes (`linear`, `ffmpeg`) refuse all three films, so there is no slower path to compare with | OnePlus Pad 3 |
 | S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | On the Galaxy, all three films render inside the app, 20 to 47 fps | The 20-minute test on both devices |
 | S4 | Do separately encoded segments join cleanly? | Yes on the Galaxy, H.264 and HEVC: 96 of 96 frames, no dip in quality at the join, sound and picture both 4.000 s | OnePlus Pad 3 |
 | S5 | Do Claude, ChatGPT and Gemini accept our film packets? | No result | 10 tries per app, by hand |
@@ -29,7 +29,8 @@ at 1920x1080 per film. Times include starting the engine.
 - A still took 1.0 to 1.2 s (target SC-004: 3 s).
 - Target SC-005 is 10 s of film within 60 s, which needs 4 fps. These short films ran at 5 times that
   or more. Longer films and a warm phone are not measured yet.
-- Target SC-006, twice as fast as drawing without the GPU, is not measured.
+- Target SC-006, twice as fast as a software render, can't be measured as written, because the engine has
+  no software drawing for these films. It needs a new wording at the T015 gate.
 
 A second run with app `m0-cbd3f9c` passed every check. Stills against their references: 59.0, 51.6 and
 72.4 dB (40 dB is the pass mark). Speeds: 21 to 34 fps with the hardware encoder, 21 to 46 fps inside the
@@ -72,6 +73,6 @@ was not checked.
 - FFmpeg has no software H.264 encoder without GPL parts, so ProRes stands in where hardware encoding
   isn't available.
 - FFmpeg always runs as a separate program, also when the engine draws inside the app.
-- If a device's GPU fails, the engine has no complete CPU-only fallback: its CPU mode refuses text
-  and shapes. (Reported by the test app work; not checked again here.)
+- If a device's Vulkan driver fails, there is no fallback. The engine's `linear` and `ffmpeg` modes refuse
+  all three sample films.
 - Cairo, FriBidi and libexif are LGPL and linked in statically. That must change before a release.
