@@ -1,0 +1,96 @@
+name: Studio native builds
+
+# T006: builds the Android engine without Termux, checks licences and unit tests, then renders the
+# sample films on Google's Android 16 system files with a software Vulkan driver.
+# It says nothing about phone GPUs, hardware encoders, heat or speed. Publishes nothing.
+on:
+  push:
+    branches: ["001-android-film-studio-m0-app"]
+    paths: ["engine/**", "patches/**", "android/android_compat.*", "scripts/apply-patches.sh", ".github/workflows/studio.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq autoconf automake libtool meson ninja-build gperf nasm ffmpeg fonts-noto-core libwayland-dev wayland-protocols libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev
+          NDK=29.0.14206865; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: work/android/prefix
+          key: native-${{ hashFiles('engine/deps/build.sh', 'engine/ffmpeg/build.sh') }}
+      - run: engine/deps/build.sh
+      - run: engine/ffmpeg/build.sh
+      - run: engine/build.sh
+      - name: Check licences, pages and dependencies
+        run: |
+          set -euo pipefail
+          R="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          ! strings work/android/prefix/lib/libavcodec.so | grep -E -- '--enable-(gpl|nonfree)'
+          strings work/android/prefix/lib/libavcodec.so | grep -m1 '^LGPL'
+          engine/test/bundle.sh bundle
+          for f in bundle/*; do [ -f "$f" ] || continue
+            "$R" -lW "$f" | awk '$1=="LOAD" && $NF!="0x4000" {bad=1} END {exit bad}' || { echo "not 16 KB: $f"; exit 1; }
+          done
+          "$R" -dW bundle/* 2>/dev/null | grep -o 'Shared library: .*' | sort | uniq -c
+          ls -l bundle | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-android-lgpl
+          path: bundle
+          if-no-files-found: error
+          retention-days: 14
+
+  render:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: engine-android-lgpl
+          path: bundle
+      - name: Get a software Vulkan driver built for Android
+        run: |
+          set -euo pipefail
+          docker run --name t termux/termux-docker:aarch64 bash -lc '
+            echo "deb https://packages-cf.termux.dev/apt/termux-main stable main" > $PREFIX/etc/apt/sources.list
+            apt-get update -qq; apt-get upgrade -y -qq -o Dpkg::Options::=--force-confnew; apt-get install -y -qq vulkan-loader x11-repo
+            apt-get update -qq; apt-get install -y -qq mesa-vulkan-icd-swrast; ls $PREFIX/share/vulkan/icd.d' > termux.log 2>&1 || { tail -40 termux.log; exit 1; }
+          tail -2 termux.log; docker cp -q t:/data/data/com.termux/files/usr ./termux
+      - name: Render on Android 16 system files
+        run: |
+          chmod +x bundle/{ffmpeg,ffprobe,project,project_render,host-test}
+          (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg) & wait
+          sudo -E BLOODSHOT_ANDROID_ROOT=/mnt/ar engine/test/android-root.sh bundle out termux; rc=$?
+          sudo chown -R "$(id -u)" out; engine/test/compare.sh out || rc=1
+          { echo '```'; cat out/summary.tsv; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+        shell: bash -uo pipefail {0}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: render-android16
+          path: out
+
+  unit-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Encoder tests on Linux
+        run: engine/test/unit.sh

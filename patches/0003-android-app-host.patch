@@ -1,0 +1,40 @@
+diff --git a/src/cli/android_host.blood b/src/cli/android_host.blood
+new file mode 100644
+index 0000000..2bf8032
+--- /dev/null
++++ b/src/cli/android_host.blood
+@@ -0,0 +1,34 @@
++/// The timeline tool and its renderer as C functions, for an Android app that loads the engine
++/// as a library. Words arrive joined by newlines; the result is the program's exit code.
++namespace bloodshot.android_host
++
++priv fn words(raw: [u8]) -> Vec<str> {
++    let out: Vec<str> = []
++    let text = std.text.from_utf8_lossy(raw)
++    if text.len() == 0 { return out }
++    for w in text.split("\n") { out.push(w.clone()) }
++    out
++}
++
++@export("bloodshot_project_run")
++pub fn project_run(raw: [u8]) -> i32 {
++    provide {
++        std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Clock.Live,
++        bloodshot.Host, bloodshot.TextHost
++    } {
++        let args = words(raw)
++        bloodshot.run_project_cli_args(args.view_of()).to_i32()
++    }
++}
++
++@export("bloodshot_render_run")
++pub fn render_run(raw: [u8]) -> i32 {
++    provide {
++        std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv, std.sys.SystemProcess, std.sys.Clock.Live,
++        std.sys.SystemStdio, ui.WindowHost, bloodshot.Host, bloodshot.TextHost
++    } {
++        std.sys.Process.ignore_sigpipe()
++        let args = words(raw)
++        bloodshot.project_render.run_project_render_args(args.view_of()).to_i32()
++    }
++}

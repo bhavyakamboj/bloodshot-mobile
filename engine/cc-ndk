@@ -4,7 +4,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 P="${BLOODSHOT_ANDROID_PREFIX:-$ROOT/work/android/prefix}"; WGPU="${BLOODSHOT_WGPU_HOME:-$ROOT/deps/wgpu-29}"
-NDK="${ANDROID_NDK_HOME:-$(cat "$ROOT/work/android/ndk-path")}"; API="${BLOODSHOT_ANDROID_API:-31}"
+NDK="${ANDROID_NDK_HOME:-$(cat "$ROOT/work/android/ndk-path")}"; API=31
 CC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
 args=()
 for a in "$@"; do case "$a" in
@@ -26,10 +26,7 @@ case $mode in
 esac
 O="$ROOT/work/android/compat-$API.o"
 [ "$O" -nt "$ROOT/android/android_compat.c" ] || "$CC" --target=aarch64-linux-android$API -c -fPIC -O2 -include "$ROOT/android/android_compat.h" "$ROOT/android/android_compat.c" -o "$O"
-# API 28 exists only to run the engine in Termux's container, whose Android runtime is that old:
-# its linker ignores the thread-local storage that API 29 and newer builds use.
-old=(); [ "$API" -ge 29 ] || old=(-Wl,--allow-shlib-undefined)
 # The static libraries' own dependencies, which the engine's manifest doesn't list.
 exec "$CC" "${inc[@]}" -L"$P/lib" -L"$WGPU/lib" "${args[@]}" "$O" \
   -lcairo -lpixman-1 -lfontconfig -lexpat -lfreetype -lpng16 -lharfbuzz -lz -llog -landroid \
-  -Wl,-z,max-page-size=16384 -Wl,-rpath,'$ORIGIN' "${old[@]}"
+  -Wl,-z,max-page-size=16384 -Wl,-rpath,'$ORIGIN'
