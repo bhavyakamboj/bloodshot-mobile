@@ -57,7 +57,7 @@ abstract class RenderWorkerService : Service() {
             val more = ArrayList<String>()
             if (codec != "prores") { more += listOf("--keyframes", "${spec.getInt("keyframes", 48)}"); spec.getFloat("videoMbps").let { if (it > 0) more += listOf("--video-mbps", "$it") } }
             // The engine writes under another name and renames the finished file.
-            val r = run(film, mine, to - from, "render", film.file.name, "--from", "f$from", "--to", "f$to", "--codec", encoder, "--no-audio", "--hash", "--progress", "-o", out.path, *more.toTypedArray())
+            val r = run(film, mine, to - from, "render", film.file.name, "--from", "f$from", "--to", "f$to", "--codec", encoder, "--no-audio", "--hash", "-o", out.path, *more.toTypedArray())
             film.events.done(index, r.optString("sha256"), r.optInt("frames"))
         }
 
@@ -111,6 +111,9 @@ abstract class RenderWorkerService : Service() {
         Native.setenv("BLOODSHOT_CWD", film.dir.path)
         val log = File(home.tmp, "log.txt").apply { delete() }
         var code = -1
+        // The timeline tool holds its progress back until the end, so it is read from the renderer's own messages.
+        val drawn = File(home.tmp, "drawn.txt").apply { delete() }
+        Native.setenv("BLOODSHOT_RENDER_LOG", drawn.path)
         // Without --replace the engine publishes with a hard link, which Android forbids for apps.
         val t = thread { code = Native.run(0, arrayOf(*args, "--engine", "vulkan", "--replace"), log.path) }
         val t0 = System.nanoTime(); var told = 0
@@ -118,7 +121,7 @@ abstract class RenderWorkerService : Service() {
             t.join(150)
             if (mine != turn) signal(OsConstants.SIGKILL) else if (paused) signal(OsConstants.SIGSTOP)
             if (frames != null) {
-                val n = lines(log).lastOrNull { it.optString("event") == "progress" }?.optInt("done") ?: 0
+                val n = runCatching { FRAME.findAll(drawn.readText()).lastOrNull()?.groupValues?.get(1)?.toInt() }.getOrNull() ?: 0
                 if (n > told) { told = n; film.events.progress(n, n * 1e9f / (System.nanoTime() - t0)) }
             }
         }
@@ -142,6 +145,7 @@ abstract class RenderWorkerService : Service() {
     }
 
     companion object {
+        private val FRAME = Regex("render: frame (\\d+)/")
         private val SAFE = Regex("[A-Za-z0-9-]{1,64}")
 
         /** The contract's failure code for the engine's own words. */

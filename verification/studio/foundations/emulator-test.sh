@@ -19,26 +19,30 @@ for n in r.iter('node'):
 PY
 }
 see() { local end=$((SECONDS+$2)); while :; do dump; [ -n "$(find_ "$1")" ] && { good "see '$1'"; return 0; }; [ $SECONDS -lt $end ] || break; sleep 2; done; bad "see '$1' within $2 s"; return 1; }
-tap() { see "$1" 40 && adb shell input tap $(find_ "$1"); sleep 2; }
+tap() { see "$1" 40 || return 1; adb shell input tap $(find_ "$1"); sleep 2; }
+
+hide_keyboard() { adb shell dumpsys input_method | grep -q 'mInputShown=true' && adb shell input keyevent KEYCODE_BACK; sleep 1; }
 
 adb shell settings put global hide_error_dialogs 1; adb logcat -c
 adb install -r -g "$APKS/bloodshot-studio.apk" >/dev/null && adb install -r -g "$APKS/studio-device-tests.apk" >/dev/null && good install || { bad install; exit 1; }
 timeout 1500 adb shell am instrument -w -r $PKG.test/androidx.test.runner.AndroidJUnitRunner > "$OUT/device-tests.txt" 2>&1
 grep -E "^OK \(3 tests\)" "$OUT/device-tests.txt" && good "device tests" || { bad "device tests"; grep -v "^INSTRUMENTATION_STATUS: \(class\|current\|id\|numtests\)" "$OUT/device-tests.txt" | head -80; }
 
-adb shell pm clear $PKG >/dev/null; adb shell am start -W -n $PKG/.MainActivity > "$OUT/start.txt"; see "No films yet" 60; shot 1-empty
-tap "New film"; tap "Title"; adb shell input text "Night%strain"; sleep 1; adb shell input keyevent KEYCODE_ESCAPE; sleep 1; dump; [ -n "$(find_ 'Make film')" ] || { adb shell input keyevent KEYCODE_BACK; sleep 1; }
-shot 2-new; tap "Make film"; see "Frame 48" 400; shot 3-film
-tap "Words on screen"; adb shell input text "s%sleaves"; sleep 1; adb shell input keyevent KEYCODE_BACK; tap "Change"; see "Change the title to" 30; see "Frame 48" 400; shot 4-changed
-tap "Undo"; see "Undo: Change the title" 30; see "Frame 48" 400; shot 5-undone
-adb shell wm size 2960x1848; adb shell wm density 320; sleep 6; see "Frame 48" 400; shot 6-tablet
+screens() { # stops at the first thing that is missing, since the rest depends on it
+adb shell pm clear $PKG >/dev/null; adb shell am start -W -n $PKG/.MainActivity > "$OUT/start.txt"; see "No films yet" 60 || return 1; shot 1-empty
+tap "New film" || return 1; tap "Title" || return 1; adb shell input text "Night%strain"; sleep 1; hide_keyboard
+shot 2-new; tap "Make film" || return 1; see "Frame 48" 400 || return 1; shot 3-film
+tap "Words on screen" || return 1; adb shell input text "s%sleaves"; sleep 1; hide_keyboard; tap "Change" || return 1; see "Change the title to" 30 || return 1; see "Frame 48" 400 || return 1; shot 4-changed
+tap "Undo" || return 1; see "Undo: Change the title" 30 || return 1; see "Frame 48" 400 || return 1; shot 5-undone
+adb shell wm size 2960x1848; adb shell wm density 320; sleep 6; see "Frame 48" 400 || return 1; shot 6-tablet
 adb shell cmd uimode night yes; sleep 4; shot 7-tablet-dark; tap "Settings"; see "Working" 60; shot 8-settings
 adb shell wm size reset; adb shell wm density reset; adb shell settings put system font_scale 2.0; sleep 5; shot 9-large-text; tap "Films"; sleep 3; shot 10-films-large-text
 adb shell am force-stop $PKG; adb shell settings put system font_scale 1.0; adb shell am start -W -n $PKG/.MainActivity >/dev/null; see "Night train" 60  # films survive a restart
-
+}
+screens || shot 11-stopped-here
 adb logcat -d -b crash > "$OUT/crash.txt"; adb logcat -d > "$OUT/logcat.txt"
 grep -q "Process: $PKG" "$OUT/crash.txt" && { bad "no crashes"; head -60 "$OUT/crash.txt"; } || good "no crashes"
-command -v ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; } >/dev/null 2>&1
 for f in "$OUT"/*-*.png; do  # small copies in the log, as text; base64 -d turns them back into pictures
   ffmpeg -v error -y -i "$f" -vf "scale='min(900,iw/2)':-2" -q:v 6 "${f%.png}.jpg" && { echo "== picture $(basename "${f%.png}.jpg")"; base64 "${f%.png}.jpg"; echo "== end"; }
 done

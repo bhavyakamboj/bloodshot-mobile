@@ -61,7 +61,7 @@ class DeviceTest {
         var frames = 0; var code: String? = null
         val t = thread { code = failure { s.worker.segment(f.dir, rev, job, 1, 0, 96, spec) { n, _ -> frames = n } } }
         until { frames > 0 }; s.worker.pause(); Thread.sleep(15_000); val at = frames; Thread.sleep(15_000)
-        assertEquals("frames while paused", at, frames); assertTrue(t.isAlive)
+        assertTrue("still going: $code", t.isAlive && at < 96); assertEquals("frames while paused", at, frames)
         s.worker.resume(); until { frames > at }; s.worker.cancel(); t.join(60_000); assertEquals("cancelled", code)
 
         frames = 0; code = null

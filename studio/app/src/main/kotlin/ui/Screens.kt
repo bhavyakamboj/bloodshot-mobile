@@ -54,7 +54,8 @@ fun FilmsScreen(studio: Studio, open: (String) -> Unit) {
     var asking by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) { films = withContext(Dispatchers.IO) { studio.films.list() } }
     Scaffold(topBar = { TopAppBar({ Text("Films") }) }, contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End),
-        floatingActionButton = { ExtendedFloatingActionButton({ Text("New film") }, { Icon(painterResource(R.drawable.ic_add), null) }, { asking = true }) }) { pad ->
+        // A screen reader hears this button's icon, not its text.
+        floatingActionButton = { ExtendedFloatingActionButton({ Text("New film") }, { Icon(painterResource(R.drawable.ic_add), "New film") }, { asking = true }) }) { pad ->
         val all = films
         LazyVerticalGrid(GridCells.Adaptive(280.dp), Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(16.dp, 8.dp, 16.dp, 96.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

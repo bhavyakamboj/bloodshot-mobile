@@ -114,6 +114,40 @@ int bs_run(int tool, const char *const *argv, int argc, const char *out) {
     return rc;
 }
 
+// The timeline tool keeps what its renderer says until the film is done, so progress would arrive too late.
+// With BLOODSHOT_RENDER_LOG set, the renderer's messages also go straight into that file.
+typedef struct { int from, to, log; } Tee;
+static void *pass_on(void *p) {
+    Tee *t = p;
+    char b[4096];
+    ssize_t n;
+    while ((n = read(t->from, b, sizeof b)) > 0) {
+        (void)!write(t->log, b, (size_t)n);
+        for (ssize_t i = 0, k; i < n; i += k)
+            if ((k = write(t->to, b + i, (size_t)(n - i))) <= 0) break;
+    }
+    return NULL;
+}
+
+static int32_t draw(char *raw, size_t len, int out, int err) {
+    const char *path = getenv("BLOODSHOT_RENDER_LOG");
+    Tee t = {-1, err, path && *path ? open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600) : -1};
+    int p[2] = {-1, -1};
+    pthread_t reader;
+    int teed = t.log >= 0 && pipe2(p, O_CLOEXEC) == 0;
+    if (teed) {
+        t.from = p[0];
+        teed = pthread_create(&reader, NULL, pass_on, &t) == 0;
+    }
+    Job j = {1, raw, len, out, teed ? p[1] : err, 0, 0};
+    int32_t rc = run_job(&j);
+    if (p[1] >= 0) close(p[1]);  // the reader stops once everything is passed on
+    if (teed) pthread_join(reader, NULL);
+    if (p[0] >= 0) close(p[0]);
+    if (t.log >= 0) close(t.log);
+    return rc;
+}
+
 static void *serve(void *arg) {
     int s = (int)(intptr_t)arg;
     for (;;) {
@@ -132,8 +166,7 @@ static void *serve(void *arg) {
             if (h && h->cmsg_type == SCM_RIGHTS && h->cmsg_len == CMSG_LEN(2 * sizeof(int))) {
                 int fds[2];
                 memcpy(fds, CMSG_DATA(h), sizeof fds);
-                Job j = {1, buf, (size_t)n, fds[0], fds[1], 0, 0};
-                int32_t rc = run_job(&j);
+                int32_t rc = draw(buf, (size_t)n, fds[0], fds[1]);
                 close(fds[0]);
                 close(fds[1]);
                 (void)!send(c, &rc, sizeof rc, MSG_NOSIGNAL);
