@@ -40,6 +40,8 @@ for f in mac/*.m; do
   o="$DIR/obj/$(basename "$f" .m).o"
   if xcrun clang -std=c23 -fobjc-arc -c -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -I. -Imac -o "$o" "$f" >> "$DIR/compile-sim.log" 2>&1; then ok=$((ok+1)); else bad=$((bad+1)); echo "  FAIL $f"; grep "error:" "$DIR/compile-sim.log" | grep "^$f:\|^mac/$(basename "$f"):" | head -2 | sed 's/^/      /'; fi
 done
+# The UI's Metal backend (pkg/ui) supplies ui_metal_*; it already has iOS guards upstream.
+if xcrun clang -std=c23 -fobjc-arc -c -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -I"$DIR/up/src/vendor/ui/mac" -I"$DIR/up/pkg/ui/mac" -o "$DIR/obj/pkgui_metal_mac.o" "$DIR/up/pkg/ui/mac/metal_mac.m" >> "$DIR/compile-sim.log" 2>&1; then echo "  pkg/ui metal_mac.m: built"; else echo "  pkg/ui metal_mac.m: FAILED"; grep "error:" "$DIR/compile-sim.log" | tail -3 | sed 's/^/      /'; fi
 echo "  objects: $ok built, $bad failed (log: $DIR/compile-sim.log)"
 echo "== 5. Link check (lists undefined symbols; does not run anything)"
 objs=("$DIR"/obj/*.o "$DIR/out/libbloodshot_ios-sim-arm64.a")

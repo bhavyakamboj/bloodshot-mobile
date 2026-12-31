@@ -75,4 +75,13 @@ stub = ["#else",
         "#endif"]
 lines = lines[:start] + ["#if TARGET_OS_OSX"] + body + stub + lines[end + 1:]
 save(n, "\n".join(lines))
+# 7. Shims for macOS-only constants, so the rest of the file still compiles for iPadOS.
+SHIM_SESSION = ("#include <TargetConditionals.h>\n#if !TARGET_OS_OSX\n"
+                "#define CGSessionCopyCurrentDictionary() ((CFDictionaryRef)NULL)\n"
+                "#define kCGSessionOnConsoleKey CFSTR(\"kCGSessionOnConsoleKey\")\n"
+                "#define kCGSessionLoginDoneKey CFSTR(\"kCGSessionLoginDoneKey\")\n#endif\n")
+SHIM_FONT = ("#include <TargetConditionals.h>\n#if !TARGET_OS_OSX\n"
+             "#define kCTFontCollectionDisallowAutoActivationOption CFSTR(\"kCTFontCollectionDisallowAutoActivationOption\")\n#endif\n")
+n = "avwriter_slots_mac.m"; t = load(n); save(n, SHIM_SESSION + t)
+n = "project_os_mac.m"; t = load(n); save(n, SHIM_FONT + t)
 print("ok:", out)
