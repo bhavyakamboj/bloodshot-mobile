@@ -1,0 +1,45 @@
+name: Studio M0 probe
+
+# Feasibility spike S1 (specs/001-android-film-studio/research.md). Builds and runs the
+# timeline tool against bionic in the Termux container. Publishes nothing.
+on:
+  push:
+    branches: ["001-android-film-studio"]
+    paths: ["engine/**", "patches/**", "android/**", "scripts/**", ".github/workflows/studio-m0.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: studio-m0-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  s1-termux:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run the timeline tool
+        run: |
+          set -uo pipefail
+          docker create --name s1 --platform linux/arm64 -v "$PWD:/src:ro" termux/termux-docker:aarch64 bash -lc '
+            set -euo pipefail
+            pkg update -y
+            pkg install -y clang git curl tar unzip coreutils file ffmpeg libpng zlib freetype harfbuzz fontconfig libcairo fribidi libicu libexif vulkan-loader vulkan-headers spirv-tools x11-repo
+            pkg install -y glu
+            pkg install -y mesa-vulkan-icd-swrast || pkg install -y vulkan-icd || true
+            mkdir -p ~/work && cp -R /src/. ~/work/ && rm -rf ~/work/.git && cd ~/work
+            bash engine/probe/s1-termux.sh ~/out
+          '
+          docker start -a s1; rc=$?
+          docker cp s1:/data/data/com.termux/files/home/out ./out || mkdir -p out
+          { echo '### S1 (Termux container)'; echo '```'; cat out/summary.tsv 2>/dev/null || echo 'no summary: container setup failed'; cat out/binaries.txt 2>/dev/null; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s1-termux
+          path: out
+          if-no-files-found: warn

@@ -1,0 +1,7 @@
+{"version":1,"size":[1920,1080],"rate":"24",
+ "media":{
+  "shot":"input.mp4",
+  "cap":{"type":"text","text":"Caption over footage","size":64,"color":"#FFFFFF","weight":"bold","align":"center"}},
+ "clips":[
+  {"id":"plate","src":"shot","track":0,"at":0,"in":0,"duration":96},
+  {"id":"caption","src":"cap","track":1,"at":24,"in":0,"duration":48}]}

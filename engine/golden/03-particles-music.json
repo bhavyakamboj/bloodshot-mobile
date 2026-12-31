@@ -1,0 +1,9 @@
+{"version":1,"size":[1920,1080],"rate":"24",
+ "media":{
+  "bg":{"type":"solid","color":"#0B0B12"},
+  "sparks":{"type":"particles","seed":42,"burst":100,"rate":1800,"life_ms":1500,"life_random":0.3,"shape":"box","origin":[0.5,0.65],"extent":[350,60],"angle":-80,"spread":32,"speed":300,"speed_random":0.5,"gravity":[0,140],"drag":0.4,"color":"#FFF290","blend":"add"},
+  "music":"music.wav"},
+ "clips":[
+  {"id":"back","src":"bg","track":0,"at":0,"in":0,"duration":96},
+  {"id":"fx","src":"sparks","track":1,"at":0,"in":0,"duration":96},
+  {"id":"song","src":"music","track":0,"at":0,"in":0,"duration":96}]}

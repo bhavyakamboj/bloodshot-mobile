@@ -1,0 +1,8 @@
+{"version":1,"size":[1920,1080],"rate":"24",
+ "media":{
+  "bg":{"type":"gradient","from":"#1B1026","to":"#5A2A1E","angle":90},
+  "card":{"type":"solid","color":"#FF796A","radius":24},
+  "title":{"type":"text","text":"Bloodshot on Android","size":96,"color":"#FFFFFF","weight":"bold","align":"center"}},
+ "clips":[
+  {"id":"back","src":"bg","track":0,"at":0,"in":0,"duration":96},
+  {"id":"name","src":"title","track":1,"at":12,"in":0,"duration":84}]}

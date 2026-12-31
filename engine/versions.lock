@@ -1,0 +1,8 @@
+# Pinned native inputs. Format: name | version | sha256 or commit | origin | licence
+bloodshot          | 0.1.x (chore/bump-blood-0.0.26) | d4907bcc55dc0484dc63fcafeaeab30393fe9495 | https://github.com/anomalyco/bloodshot | MIT
+blood-packages     | 0.0.26 | 5e39bf1df33b6f948a10ad29dc8060682bf0233d | https://github.com/anomalyco/blood | see upstream
+blood-android-arm64| 0.0.26 | 3340a7c73eb7e97260d87602f862f359abd0e709c88b416cd516c8add15a6823 | https://github.com/patelakash007/Blood-Termux/releases/tag/v0.0.26 (third-party build) | see upstream
+blood-std-src      | 0.0.26 | 2396022ba959e5062ad7d5073a19d5ffe6bce9e8983f47e2b2a707a4cb33e8ca | https://github.com/patelakash007/Blood-Termux/releases/tag/v0.0.26 (third-party build) | see upstream
+wgpu-native        | 29.0.1.1 android-aarch64 | 721741f1b05a20c1738166bedf7a5efb2ba4b382da689526d3fc33de22bdd573 | https://github.com/gfx-rs/wgpu-native/releases/tag/v29.0.1.1 | MIT OR Apache-2.0
+# Not yet pinned (T003, T004): Cairo, HarfBuzz, FreeType, Fontconfig, FriBidi, libpng, libexif, GLU, FFmpeg.
+# The S1 probe uses Termux's own packages for these. They are for testing only and never ship.
