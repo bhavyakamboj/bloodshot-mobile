@@ -1,6 +1,11 @@
 /// F2 feasibility: a tiny Blood program built as a static library for iOS.
 namespace ios_f2
 
+/// C-callable entry point, so the static library has an exported symbol.
+@export("ios_f2_add") pub fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
 pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
     std.sys.Stdio.write_out("ios f2 ok\n")?
 }
