@@ -5,13 +5,13 @@ export VK_ICD_FILENAMES="$(ls /data/data/com.termux/files/usr/share/vulkan/icd.d
 cat > /data/t/fonts.conf <<'X'
 <?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>/data/t/fonts</dir><cachedir>/data/t/tmp/fc</cachedir></fontconfig>
 X
-export FONTCONFIG_FILE=/data/t/fonts.conf
+export VK_LOADER_DEBUG=error,warn FONTCONFIG_FILE=/data/t/fonts.conf
 O=/data/t/out; mkdir -p $O/log; : > $O/summary.tsv; bad=0; cd /data/t/films
 step() { # step NAME COMMAND...
   n="$1"; shift; t=$SECONDS
   if "$@" > $O/log/$n.log 2>&1; then r=PASS; else r="FAIL($?)"; bad=1; fi
   echo "$n	$r	$((SECONDS-t))s" | tee -a $O/summary.tsv
-  [ "$r" = PASS ] || tail -n 8 $O/log/$n.log | cut -c1-600
+  [ "$r" = PASS ] || tail -n 8 $O/log/$n.log | cut -c1-2500
 }
 encoders() { ffmpeg -hide_banner -encoders | grep h264_mediacodec && ffmpeg -hide_banner -encoders | grep ' aac '; }
 step android-version grep ro.build.version.release= /system/build.prop
