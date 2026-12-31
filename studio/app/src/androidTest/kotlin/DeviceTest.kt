@@ -44,7 +44,11 @@ class DeviceTest {
     }
 
     @Test fun aWorkerDrawsAndADeadWorkerIsReportedAndReplaced() {
-        val f = s.create("Drawn", Canvas(1920, 1080)); val rev = f.log.head.id; f.snapshot(rev)
+        val f = s.create("Drawn", Canvas(1920, 1080))
+        // Long enough that a fast phone is still drawing when it is paused, cancelled or killed.
+        val longer = kotlinx.serialization.json.Json.parseToJsonElement("""[{"op":"set","id":"backdrop-1","fields":{"duration":$FRAMES}},{"op":"set","id":"title-1","fields":{"duration":$FRAMES}}]""")
+        assertTrue(f.edit(f.log.head.id, "longer", "user", "Longer", longer as kotlinx.serialization.json.JsonArray) is EditResult.Done)
+        val rev = f.log.head.id; f.snapshot(rev)
         val png = s.worker.still(f.dir, rev, 48, 480, 480); val b = BitmapFactory.decodeByteArray(png, 0, png.size)
         assertEquals(480 to 270, b.width to b.height)
         assertTrue("white words on a dark background", (0 until 480).any { x -> (0 until 270).any { y -> b.getPixel(x, y) and 0xFFFFFF > 0xF0F0F0 } })
@@ -59,17 +63,18 @@ class DeviceTest {
 
         // Paused, a render stays alive and makes no progress; cancelled, it ends with that reason.
         var frames = 0; var code: String? = null
-        val t = thread { code = failure { s.worker.segment(f.dir, rev, job, 1, 0, 96, spec) { n, _ -> frames = n } } }
+        val t = thread { code = failure { s.worker.segment(f.dir, rev, job, 1, 0, FRAMES, spec) { n, _ -> frames = n } } }
         until { frames > 0 }; s.worker.pause(); Thread.sleep(15_000); val at = frames; Thread.sleep(15_000)
-        assertTrue("still going: $code", t.isAlive && at < 96); assertEquals("frames while paused", at, frames)
+        assertTrue("still going: $code", t.isAlive && at < FRAMES); assertEquals("frames while paused", at, frames)
         s.worker.resume(); until { frames > at }; s.worker.cancel(); t.join(60_000); assertEquals("cancelled", code)
 
         frames = 0; code = null
-        val u = thread { code = failure { s.worker.segment(f.dir, rev, job, 2, 0, 96, spec) { n, _ -> frames = n } } }
+        val u = thread { code = failure { s.worker.segment(f.dir, rev, job, 2, 0, FRAMES, spec) { n, _ -> frames = n } } }
         until { frames > 0 }; val old = renderer()!!; Process.killProcess(old); u.join(60_000); assertEquals("gpu_lost", code)
         assertTrue(s.worker.still(f.dir, rev, 0, 64, 64).isNotEmpty()); assertNotEquals(old, renderer())
         s.films.delete(f.project.id)
     }
 
+    private companion object { const val FRAMES = 2400 }
     private fun until(what: () -> Boolean) { val end = System.nanoTime() + 240_000_000_000; while (!what()) { check(System.nanoTime() < end) { "took too long" }; Thread.sleep(200) } }
 }
