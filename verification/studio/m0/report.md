@@ -8,11 +8,23 @@ graphics. It has no phone GPU, no hardware video encoder and no app sandbox.
 
 | Test | Question | So far | Still needed |
 |---|---|---|---|
-| S1 | Does the timeline tool build and run from an ordinary app? | Builds without Termux. Loads and checks all three samples on the test system; drawing them there is not tested yet | Both devices |
+| S1 | Does the timeline tool build and run from an ordinary app? | Builds without Termux. On the test system it draws all three sample films, as programs and as a library ([run](https://github.com/bhavyakamboj/bloodshot-mobile/actions/runs/52924256579)). Not yet from an ordinary app | Both devices |
 | S2 | Which drawing uses the GPU, and is it correct and faster? | No result | Both devices |
 | S3 | Can the engine live inside the app and finish a 20-minute render with the screen off? | Builds as a library with a JNI entry point, and repeated calls in one process work on the test system. Not yet called from Java | An app that loads the library, then both devices |
 | S4 | Do separately encoded segments join cleanly? | No result | Both devices: it needs their hardware encoders |
 | S5 | Do Claude, ChatGPT and Gemini accept our film packets? | No result | 10 tries per app, by hand |
+
+## Drawing on the test system
+
+Frame 48 of each film, compared with the reference picture made on a Linux PC. 40 dB is the pass mark
+we chose; higher is closer. A 24-frame ProRes export of each film also had all 24 frames. The sound
+was not checked.
+
+| Film | Match |
+|---|---|
+| Type and shapes | 71.2 dB |
+| Video with caption | 51.6 dB |
+| Particles with music | 87.2 dB |
 
 ## What is settled
 
