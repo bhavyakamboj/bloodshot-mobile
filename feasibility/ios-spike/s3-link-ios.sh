@@ -15,7 +15,7 @@ echo "== 1. iOS simulator runtimes installed"
 xcrun simctl list runtimes 2>/dev/null | grep -i "ios" || echo "  NONE found. A runtime is needed to draw a film. Not installed by this script."
 echo "== 2. Source, Blood 0.0.28, and the Blood 0.0.26 toolchain that the upstream source pins"
 git init -q up && git -C up fetch -q --depth 1 https://github.com/anomalyco/bloodshot.git "$UP_REF" && git -C up checkout -q --detach FETCH_HEAD || { echo "RESULT: FAIL at fetch"; exit 1; }
-git clone -q --depth 1 --branch ipad-spike-metal https://github.com/bhavyakamboj/bloodshot-mobile.git spike || { echo "RESULT: FAIL at spike clone"; exit 1; }
+git clone -q --branch ipad-spike-metal https://github.com/bhavyakamboj/bloodshot-mobile.git spike || { echo "RESULT: FAIL at spike clone"; exit 1; }
 # The engine host module (bloodshot.android_host) is added by the Android branch's patch 0003.
 curl -fsSL https://raw.githubusercontent.com/bhavyakamboj/bloodshot-mobile/e56939a4b9cfa084aba0dcada57ccdacbf841ce6/patches/0003-android-app-host.patch -o "$DIR/p3.patch" && git -C "$DIR/up" apply "$DIR/p3.patch" && echo "  applied patch 0003 (android_host)" || { echo "RESULT: FAIL at patch 0003"; exit 1; }
 curl -fsSL -o blood.tgz "$BLOOD_URL" && echo "$BLOOD_SHA  blood.tgz" | shasum -a 256 -c - >/dev/null && tar -xzf blood.tgz -C blood && xattr -dr com.apple.quarantine "$DIR/blood" 2>/dev/null
