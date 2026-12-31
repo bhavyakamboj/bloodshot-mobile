@@ -102,6 +102,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.9.4"
+          cache-read-only: false  # keep downloads between runs of this branch too
       # A steady signing key lets a new test build install over the old one. It stays out of the repository.
       - uses: actions/cache@v4
         with:
@@ -208,6 +209,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "9.9.4"
+          cache-read-only: false  # keep downloads between runs of this branch too
       - run: engine/test/unit.sh project
       - run: cd studio && BLOODSHOT_PROJECT="$PWD/../work/host/project" gradle --no-daemon :core:test
       - uses: actions/upload-artifact@v4
