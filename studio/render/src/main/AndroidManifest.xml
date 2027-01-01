@@ -6,5 +6,8 @@
         <service android:name=".worker.RenderWorker1" android:process=":render1" android:exported="false" />
         <service android:name=".worker.RenderWorker2" android:process=":render2" android:exported="false" />
         <service android:name=".worker.RenderWorker3" android:process=":render3" android:exported="false" />
+        <service android:name=".worker.RenderWorker4" android:process=":render4" android:exported="false" />
+        <service android:name=".worker.RenderWorker5" android:process=":render5" android:exported="false" />
+        <service android:name=".worker.RenderWorker6" android:process=":render6" android:exported="false" />
     </application>
 </manifest>

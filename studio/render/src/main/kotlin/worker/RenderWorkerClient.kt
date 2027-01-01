@@ -20,7 +20,7 @@ data class Segment(val file: File, val sha256: String, val frames: Int)
 
 /** The studio's end of one worker, used from a background thread. One request at a time. */
 class RenderWorkerClient(private val ctx: Context, private val slot: Int) {
-    private val service = listOf(RenderWorker0::class, RenderWorker1::class, RenderWorker2::class, RenderWorker3::class)[slot].java
+    private val service = listOf(RenderWorker0::class, RenderWorker1::class, RenderWorker2::class, RenderWorker3::class, RenderWorker4::class, RenderWorker5::class, RenderWorker6::class)[slot].java
     private val lock = Object()
     private var worker: IRenderWorker? = null
     private var bound = false

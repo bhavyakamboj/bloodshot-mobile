@@ -112,7 +112,7 @@ private fun HeavyMode(studio: Studio) {
     val on by studio.heavy.collectAsState()
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch) { studio.setHeavy(it) }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
-            Text("Heavy mode"); Text("Renders as fast as this phone can. It gets hot, uses more battery and keeps the screen on. Applies to the next video.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Heavy mode"); Text("Renders with everything this phone has: up to 6 parts of the film at once. It gets hot, uses more battery and keeps the screen on, and other apps may close. Applies to the next video.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Switch(on, null)
     }
@@ -303,6 +303,7 @@ fun SettingsScreen(studio: Studio) {
     Scaffold(topBar = { TopAppBar({ Text("Settings") }) }, contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             HeavyMode(studio)
+            LoadGraphs(studio)
             Column { Text("Your films", style = MaterialTheme.typography.titleSmall); RestoreFilms(studio) }
             for ((k, v) in listOf("Version" to BuildConfig.VERSION_NAME, "Device" to "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}", "Film engine" to engine,
                 "Privacy" to "This version has no access to the internet. Films stay on this device, with a copy of each in ${Backups.FOLDER}, where apps that you let read all files can see it. When you send a film to an assistant app, that app gets what you confirm.")) Column {

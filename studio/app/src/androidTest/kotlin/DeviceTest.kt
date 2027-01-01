@@ -83,7 +83,7 @@ class DeviceTest {
         f.edit(f.log.head.id, "longer", "user", "Longer", longer as kotlinx.serialization.json.JsonArray)
         val rev = f.log.head.id; f.snapshot(rev); val seen = ArrayList<Int>()
         val pieces = MotionBlur.pieces(f.log.document, n, 48); assertEquals(6, pieces.size)
-        val video = FilmRenderer(app, s.home, s.renderWorkers).render(f.dir, rev, pieces, { rev }, { Synth.make(kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("wind")); put("seconds", kotlinx.serialization.json.JsonPrimitive(11)) }).write(it); true }) { done, _ -> seen += done }
+        val video = FilmRenderer(app, s.home, s.renderWorkers, heavy = true).render(f.dir, rev, pieces, { rev }, { Synth.make(kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("wind")); put("seconds", kotlinx.serialization.json.JsonPrimitive(11)) }).write(it); true }) { done, _ -> seen += done }
         assertEquals("video,audio", s.home.run("ffprobe", video.parentFile!!, "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", video.name).second.trim().lines().joinToString(",") { it.trim().trimEnd(',') })
         assertTrue(video.length() > 0); assertEquals(n, seen.last()); assertEquals(seen.sorted(), seen)
         assertEquals(setOf(video.name, "pieces.txt"), video.parentFile!!.list()!!.toSet())
@@ -102,4 +102,14 @@ class DeviceTest {
 
     private companion object { const val FRAMES = 2400 }
     private fun until(what: () -> Boolean) { val end = System.nanoTime() + 240_000_000_000; while (!what()) { check(System.nanoTime() < end) { "took too long" }; Thread.sleep(200) } }
+
+    /** The graphs in the settings. What the graphics chip tells depends on the phone. */
+    @Test fun thePhoneCanBeWatched() {
+        val m = s.monitor; val seen = java.util.Collections.synchronizedList(ArrayList<studio.bloodshot.export.Load>()); val stop = m.watch { seen += it }
+        val end = System.nanoTime() + 4_500_000_000; var x = 1.0; while (System.nanoTime() < end) x = kotlin.math.sin(x) + 1
+        stop(); val n = seen.size; assertTrue("$n looks", n in 2..5)
+        assertTrue("$seen", seen.any { it.cpu * m.cores > .5f }); for (l in seen) { assertTrue("$l", l.memory in 1 until l.memoryTotal && l.studioMemory in 1 until l.memory); l.gpu?.let { assertTrue("$l", it in 0f..1f) } }
+        Thread.sleep(2500); assertEquals(n, seen.size)
+        android.util.Log.i("bloodshot", "load: ${seen.last()} on ${m.cores} cores")
+    }
 }

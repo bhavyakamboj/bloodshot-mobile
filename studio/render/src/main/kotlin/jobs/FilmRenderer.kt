@@ -16,8 +16,9 @@ import kotlin.concurrent.thread
 /**
  * Draws a whole film to one video file, in pieces, so that a crash costs little and a stopped render can go on later.
  * With more than one of [workers] it tries how many at once are fastest on this phone and stays with that.
+ * [heavy] begins with more of them and adds another for a smaller gain.
  */
-class FilmRenderer(private val ctx: Context, private val home: EngineHome, private val workers: List<RenderWorkerClient>) {
+class FilmRenderer(private val ctx: Context, private val home: EngineHome, private val workers: List<RenderWorkerClient>, private val heavy: Boolean = false) {
     /** Counts drawn frames of the whole film. [left]: seconds, or null until known. */
     fun interface Progress { fun at(done: Int, left: Int?) }
 
@@ -26,6 +27,9 @@ class FilmRenderer(private val ctx: Context, private val home: EngineHome, priva
         private set
     /** How many workers drew at once, at the end. */
     @Volatile var used = 1
+        private set
+
+    @Volatile var peak = 1
         private set
 
     fun pause() { paused = true; workers.forEach { it.pause() } }
@@ -69,7 +73,8 @@ class FilmRenderer(private val ctx: Context, private val home: EngineHome, priva
         // The costly pieces first, so that the speed is measured on real work and no long piece is left for the end.
         val waiting = ArrayDeque(pieces.indices.filterNot(::ready).sortedByDescending { pieces[it].frames * pieces[it].samples })
         val gate = Object(); var busy = 0; var problem: RenderFailed? = null
-        val crowd = Crowd(workers.size)
+        val crowd = if (heavy) Crowd(workers.size, first = 2, gain = 1.03, watch = 8.0) else Crowd(workers.size)
+        used = crowd.now; var active = 0L
         fun stopped() = cancelled || problem != null
 
         fun work(slot: Int) {
@@ -88,7 +93,7 @@ class FilmRenderer(private val ctx: Context, private val home: EngineHome, priva
                     else if (!cancelled) {
                         drawn.set(i, 0); waiting.addFirst(i)
                         // Several at once may be too much for the graphics memory; that isn't the piece's fault.
-                        if (crowd.now > 1 && failed.code !in FINAL) crowd.alone()
+                        if (crowd.now > 1 && failed.code !in FINAL) { if (slot < crowd.now) crowd.fewer(active / 1e9) }
                         else if (failed.code in FINAL || ++tries[i] >= 3) { if (problem == null) problem = failed }
                     }
                     gate.notifyAll()
@@ -99,15 +104,19 @@ class FilmRenderer(private val ctx: Context, private val home: EngineHome, priva
         val total = pieces.sumOf { it.frames.toLong() * it.samples }
         fun units() = pieces.indices.sumOf { drawn.get(it).toLong() * pieces[it].samples }
         val threads = workers.indices.map { thread(name = "render-$it") { work(it) } }
-        val from = units(); var clock = System.nanoTime(); var active = 0L
+        val from = units(); var clock = System.nanoTime(); var free = memory().availMem; var most = 0L
         while (threads.any { it.isAlive }) {
             Thread.sleep(250)
             val t = System.nanoTime(); if (!paused) active += t - clock; clock = t
             if (problem != null || cancelled) workers.forEach { it.cancel() }
             val u = units(); val spent = active / 1e9
-            crowd.look(u, spent, room = ::room, cool = ::cool)
+            synchronized(gate) { crowd.look(u, spent, cool = ::cool, room = {
+                // What the last worker took tells what the next one needs.
+                val m = memory(); most = maxOf(most, (free - m.availMem) / maxOf(1, if (most == 0L) crowd.now else 1)); free = m.availMem
+                !m.lowMemory && m.availMem - m.threshold > (most * 5 / 4).coerceIn(500_000_000, 1_500_000_000)
+            }) }
             if (crowd.now < used) workers.drop(crowd.now).forEach { it.trim() } // gives their memory back
-            used = crowd.now
+            used = crowd.now; peak = maxOf(peak, used)
             val speed = crowd.speed ?: if (spent > 5 && u > from) (u - from) / spent else null
             progress.at(pieces.indices.sumOf { drawn.get(it) }, speed?.let { ((total - u) / it).toInt() + 1 })
         }
@@ -115,8 +124,7 @@ class FilmRenderer(private val ctx: Context, private val home: EngineHome, priva
         problem?.let { throw it }
     }
 
-    /** Another worker takes up to about a gigabyte. */
-    private fun room() = ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.let { !it.lowMemory && it.availMem - it.threshold > 1_200_000_000 }
+    private fun memory() = ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
     private fun cool() = ctx.getSystemService(PowerManager::class.java).currentThermalStatus < PowerManager.THERMAL_STATUS_SEVERE
 
     companion object { private val FINAL = setOf("missing_media", "disk_full", "gpu_mismatch") }

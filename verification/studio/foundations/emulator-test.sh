@@ -32,7 +32,7 @@ command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install 
 adb shell settings put global hide_error_dialogs 1; adb logcat -c
 adb install -r -g "$APKS/bloodshot-studio.apk" >/dev/null && adb install -r -g "$APKS/studio-device-tests.apk" >/dev/null && good install || { bad install; exit 1; }
 timeout 1500 adb shell am instrument -w -r $PKG.test/androidx.test.runner.AndroidJUnitRunner > "$OUT/device-tests.txt" 2>&1
-grep -E "^OK \(5 tests\)" "$OUT/device-tests.txt" && good "device tests" || { bad "device tests"; grep -v "^INSTRUMENTATION_STATUS: \(class\|current\|id\|numtests\)" "$OUT/device-tests.txt" | head -80; }
+grep -E "^OK \(6 tests\)" "$OUT/device-tests.txt" && good "device tests" || { bad "device tests"; grep -v "^INSTRUMENTATION_STATUS: \(class\|current\|id\|numtests\)" "$OUT/device-tests.txt" | head -80; }
 
 screens() { # stops at the first thing that is missing, since the rest depends on it
 adb shell pm clear $PKG >/dev/null; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS; adb shell am start -W -n $PKG/.MainActivity > "$OUT/start.txt"; see "No films yet" 60 || return 1; shot 1-empty
@@ -53,7 +53,8 @@ grep -q mean_volume "$OUT/video.txt" && good "the video has sound" || bad "the v
 copies() { adb shell "ls '/sdcard/Download/Bloodshot Studio'" 2>/dev/null | grep -c 'Night train'; }
 sleep 6; [ "$(copies)" = 1 ] && good "copy of the film in Download" || bad "copy of the film in Download"
 adb shell wm size 2960x1848; adb shell wm density 320; sleep 6; see "Frame 48" 400 || return 1; shot 11-tablet
-adb shell cmd uimode night yes; sleep 4; shot 12-tablet-dark; tap "Settings"; see "Working" 60; tap "Heavy mode"; shot 13-settings
+adb shell cmd uimode night yes; sleep 4; shot 12-tablet-dark; tap "Settings"; see "This phone, last minute" 30; see "Memory" 10; sleep 12; tap "Heavy mode"; shot 13-settings; see "Last video: 96 frames" 5
+adb shell input swipe 1400 1500 1400 300; sleep 2; see "Working" 60
 adb shell wm size reset; adb shell wm density reset; adb shell settings put system font_scale 2.0; sleep 5; shot 14-large-text; tap "Films"; sleep 3; shot 15-films-large-text
 adb shell am force-stop $PKG; adb shell settings put system font_scale 1.0; adb shell am start -W -n $PKG/.MainActivity >/dev/null; see "Night train" 60  # films survive a restart
 # A new install has no films and isn't allowed to read the old one's files until the director picks the folder.

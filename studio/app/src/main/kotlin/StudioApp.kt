@@ -13,6 +13,7 @@ import studio.bloodshot.engine.EngineHome
 import studio.bloodshot.render.worker.RenderWorkerClient
 import studio.bloodshot.ai.handoff.PacketLog
 import studio.bloodshot.export.Backups
+import studio.bloodshot.export.Monitor
 import studio.bloodshot.ai.handoff.ReplyImporter
 import studio.bloodshot.core.tools.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,11 +56,15 @@ class Studio(app: Application) {
     val secrets = SecretStore(File(app.noBackupFilesDir, "secrets.json"), DeviceKey::get, redactor)
     /** One worker for looking at frames, and one for rendering videos, so that neither waits for the other. */
     val worker = RenderWorkerClient(app, 0)
-    val renderWorkers = List(3) { RenderWorkerClient(app, it + 1) }
+    val renderWorkers = List(6) { RenderWorkerClient(app, it + 1) }
     private val settings = app.getSharedPreferences("settings", 0)
     /** Renders with as many workers as help, and with less motion blur. */
     val heavy = MutableStateFlow(settings.getBoolean("heavy", false))
     fun setHeavy(on: Boolean) { heavy.value = on; settings.edit().putBoolean("heavy", on).apply() }
+    val monitor = Monitor(app)
+    /** How the last video was rendered, in words. */
+    val lastRender = MutableStateFlow(settings.getString("last-render", null))
+    fun setLastRender(words: String) { lastRender.value = words; settings.edit().putString("last-render", words).apply() }
     val packets = PacketLog(File(app.filesDir, "packets.json"))
     val backups = Backups(app, this)
     private val desks = ConcurrentHashMap<String, StudioTools>()

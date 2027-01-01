@@ -17,6 +17,7 @@ import studio.bloodshot.core.sound.Sounds
 import studio.bloodshot.render.jobs.FilmRenderer
 import studio.bloodshot.render.worker.RenderFailed
 import kotlin.concurrent.thread
+import kotlin.math.roundToInt
 
 /** The render in hand or the last one. [left]: seconds, once the speed is known. */
 data class RenderStatus(val film: String, val revision: String, val title: String, val step: Step, val done: Int = 0, val total: Int, val left: Int? = null, val saved: Uri? = null, val why: String? = null, val heavy: Boolean = false, val took: Int = 0) {
@@ -43,13 +44,14 @@ class RenderService : Service() {
 
     private fun start(i: Intent) {
         val id = i.getStringExtra("film")!!; val studio = (application as StudioApp).studio; val heavy = studio.heavy.value
-        val r = FilmRenderer(this, studio.home, if (heavy) studio.renderWorkers else studio.renderWorkers.take(1)); renderer = r
+        val r = FilmRenderer(this, studio.home, if (heavy) studio.renderWorkers else studio.renderWorkers.take(1), heavy); renderer = r
         val film = studio.open(id); val revision = film.log.head.id; val frames = film.length
         status.value = RenderStatus(id, revision, film.project.title, RenderStatus.Step.DRAWING, total = frames, heavy = heavy)
         val n = notification(status.value!!)
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
         thread(name = "render") {
             val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bloodshot:render").apply { acquire(6 * 3600_000L) }
+            val loads = java.util.Collections.synchronizedList(ArrayList<Load>()); val stop = studio.monitor.watch { if (status.value?.step == RenderStatus.Step.DRAWING) loads += it }
             try {
                 val doc = film.log.documentAt(revision)!!; val began = System.nanoTime()
                 val pieces = if (frames == 0) emptyList() else MotionBlur.pieces(doc, frames, longest = if (heavy) 48 else 240, most = if (heavy) 4 else 16)
@@ -57,15 +59,18 @@ class RenderService : Service() {
                 val video = r.render(film.dir, revision, pieces, drawn::getValue, { to -> Sounds(film.dir).mix(doc, frames)?.write(to) != null }) { done, left ->
                     update { copy(done = maxOf(this.done, done), left = left.takeIf { step == RenderStatus.Step.DRAWING }, took = ((System.nanoTime() - began) / 1_000_000_000).toInt()) }
                 }
-                update { copy(step = RenderStatus.Step.FINISHING, done = frames, left = null) }
+                update { copy(step = RenderStatus.Step.FINISHING, done = frames, left = null) }; val seen = synchronized(loads) { loads.toList() }
                 val uri = Exporter.save(this, video, film.project.title)
                 video.parentFile!!.deleteRecursively() // the gallery has it now
                 update { copy(step = RenderStatus.Step.DONE, saved = uri) }
+                fun mean(of: List<Float>) = if (of.isEmpty()) "unknown" else "${(of.average() * 100).roundToInt()}%"
+                studio.setLastRender("$frames frames in ${time(status.value!!.took)}${if (heavy) " in Heavy mode, with up to ${r.peak} parts at once and ${r.used} at the end" else ""}. " +
+                    "On average: CPU ${mean(seen.map { it.cpu })}, GPU ${mean(seen.mapNotNull { it.gpu })}, memory ${mean(seen.map { it.memoryShare })}.")
             } catch (e: Throwable) {
                 val stopped = (e as? RenderFailed)?.code == "cancelled"
                 update { copy(step = if (stopped) RenderStatus.Step.CANCELLED else RenderStatus.Step.FAILED, left = null, why = (e as? RenderFailed)?.let { x -> "${WHY[x.code] ?: "The renderer failed"} (${x.code}). ${x.message.orEmpty().take(300)}" } ?: e.message) }
             } finally {
-                lock.release(); studio.renderWorkers.forEach { it.trim(); it.release() } // gives the graphics memory back
+                stop(); lock.release(); studio.renderWorkers.forEach { it.trim(); it.release() } // gives the graphics memory back
                 renderer = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 status.value?.takeIf { it.step != RenderStatus.Step.CANCELLED }?.let { getSystemService(NotificationManager::class.java).notify(2, notification(it)) }
