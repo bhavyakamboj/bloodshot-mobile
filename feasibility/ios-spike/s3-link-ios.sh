@@ -8,8 +8,8 @@
 set -u
 DIR="${S_DIR:-$HOME/bloodshot-ipad-spike3}"
 UP_REF="d4907bcc55dc0484dc63fcafeaeab30393fe9495"
-BLOOD_URL="https://github.com/anomalyco/blood/releases/download/v0.0.28/blood-0.0.28-macos-arm64.tar.gz"
-BLOOD_SHA="67037f4b13d6e8eacfd9f320dac2a02f9f6fe393263bed06d02ba281db2d9ee1"
+BLOOD_URL="https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-macos-arm64.tar.gz"
+BLOOD_SHA="302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed"
 rm -rf "$DIR" && mkdir -p "$DIR/blood" "$DIR/out" "$DIR/obj" && cd "$DIR" || { echo "RESULT: FAIL at folder"; exit 1; }
 echo "== 1. iOS simulator runtimes installed"
 xcrun simctl list runtimes 2>/dev/null | grep -i "ios" || echo "  NONE found. A runtime is needed to draw a film. Not installed by this script."
@@ -24,7 +24,9 @@ BL="$DIR/blood/blood"; "$BL" --version | head -1
 (cd "$DIR/up" && bash scripts/install-toolchain.sh) > "$DIR/toolchain-26.log" 2>&1; echo "  install-toolchain.sh: exit $? (log: $DIR/toolchain-26.log)"
 TC26="$DIR/up/.toolchain/blood-0.0.26-5e39bf1df/bin"
 [ -x "$TC26/blood" ] || { echo "RESULT: FAIL at toolchain 0.0.26 (see $DIR/toolchain-26.log)"; exit 1; }
-BL="$TC26/blood"; export BLOOD_STD_STORE="$TC26/std-store"
+python3 "$DIR/spike/feasibility/ios-spike/port/patch-draw-route.py" "$DIR/up/src/cli/android_host.blood" && echo "  applied the draw-route patch (in-process _project-render)" || { echo "RESULT: FAIL at draw-route patch"; exit 1; }
+(cd "$DIR/up" && BLOOD_TOOLCHAIN=local "$BL" rewrite --to 0.0.30 --from 0.0.26 --apply --allow-dirty) > "$DIR/rewrite.log" 2>&1; echo "  rewrite to Blood 0.0.30: exit $? (log: $DIR/rewrite.log)"
+export BLOOD_STD_STORE="$DIR/blood/std-store"; echo "  building with Blood $("$BL" --version | head -1 | cut -d" " -f2)"
 echo "== 3. Blood: engine host for iOS (bloodshot.android_host)"
 cd "$DIR/up" || exit 1
 for t in ios-sim-arm64 ios-arm64; do
