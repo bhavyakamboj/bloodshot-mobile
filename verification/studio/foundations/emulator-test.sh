@@ -8,7 +8,7 @@ bad() { echo "[$(date -u +%T)] FAIL: $*"; fail=1; }
 good() { echo "[$(date -u +%T)] ok: $*"; }
 shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
 dump() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb exec-out cat /sdcard/ui.xml > "$OUT/ui.xml"; }
-# Prints the middle of the first thing on screen whose text or label starts with $1.
+# Prints the middle of the first thing on screen whose text or label starts with $1, or is exactly $1 if it ends in '$'.
 find_() { python3 -I - "$OUT/ui.xml" "$1" <<'PY'
 import os,re,sys,xml.etree.ElementTree as E
 try: r=E.parse(sys.argv[1]).getroot()
@@ -16,7 +16,8 @@ except Exception: sys.exit()
 if os.environ.get('ANY_CASE'): sys.argv[2]=sys.argv[2].lower()
 for n in r.iter('node'):
     if os.environ.get('ANY_CASE'): [n.set(k,n.get(k,'').lower()) for k in ('text','content-desc')]
-    if n.get('text','').startswith(sys.argv[2]) or n.get('content-desc','').startswith(sys.argv[2]):
+    w=sys.argv[2]
+    if any(x==w[:-1] if w.endswith('$') else x.startswith(w) for x in (n.get('text',''),n.get('content-desc',''))):
         a,b,c,d=map(int,re.findall(r'\d+',n.get('bounds'))); print((a+c)//2,(b+d)//2); break
 PY
 }
@@ -57,7 +58,7 @@ adb shell wm size reset; adb shell wm density reset; adb shell settings put syst
 adb shell am force-stop $PKG; adb shell settings put system font_scale 1.0; adb shell am start -W -n $PKG/.MainActivity >/dev/null; see "Night train" 60  # films survive a restart
 # A new install has no films and isn't allowed to read the old one's files until the director picks the folder.
 adb uninstall $PKG >/dev/null; adb install -g "$APKS/bloodshot-studio.apk" >/dev/null; adb shell am start -W -n $PKG/.MainActivity >/dev/null; see "No films yet" 60 || return 1; shot 16-new-install
-tap "Restore films" || return 1; sleep 3; shot 17-picker; ANY_CASE=1 tap "use this folder" || return 1; ANY_CASE=1 tap "allow" || return 1
+tap "Restore films" || return 1; sleep 3; shot 17-picker; ANY_CASE=1 tap "use this folder" || return 1; ANY_CASE=1 tap 'allow$' || return 1
 see "Night train" 60 || return 1; tap "Night train"; see "Add wind" 60; see "Play sound" 30; see "Frame 48" 400; shot 18-restored
 }
 screens || shot 19-stopped-here
