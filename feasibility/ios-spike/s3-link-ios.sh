@@ -25,6 +25,7 @@ BL="$DIR/blood/blood"; "$BL" --version | head -1
 TC26="$DIR/up/.toolchain/blood-0.0.26-5e39bf1df/bin"
 [ -x "$TC26/blood" ] || { echo "RESULT: FAIL at toolchain 0.0.26 (see $DIR/toolchain-26.log)"; exit 1; }
 python3 "$DIR/spike/feasibility/ios-spike/port/patch-draw-route.py" "$DIR/up/src/cli/android_host.blood" && echo "  applied the draw-route patch (in-process _project-render)" || { echo "RESULT: FAIL at draw-route patch"; exit 1; }
+python3 "$DIR/spike/feasibility/ios-spike/port/patch-sim-capture.py" "$DIR/up/src/mac/avwriter_capture_mac.m" && echo "  applied the simulator-only capture patch" || { echo "RESULT: FAIL at capture patch"; exit 1; }
 (cd "$DIR/up" && BLOOD_TOOLCHAIN=local "$BL" rewrite --to 0.0.30 --from 0.0.26 --apply --allow-dirty) > "$DIR/rewrite.log" 2>&1; echo "  rewrite to Blood 0.0.30: exit $? (log: $DIR/rewrite.log)"
 export BLOOD_STD_STORE="$DIR/blood/std-store"; echo "  building with Blood $("$BL" --version | head -1 | cut -d" " -f2)"
 echo "== 3. Blood: engine host for iOS (bloodshot.android_host)"
