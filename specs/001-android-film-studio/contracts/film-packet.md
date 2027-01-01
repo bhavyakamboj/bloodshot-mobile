@@ -34,3 +34,9 @@ By share, clipboard button or paste. The reply may have any text around exactly 
 - One picture goes out: a contact sheet of up to six frames. Chosen references follow with file import (US2).
 - `requestId` is `packetId` plus a short hash of the operations. The same edit is reported as already applied. A different edit with the same `packetId` counts as the next step of the same chat and is tried on the film as it is now.
 - A reply that lost its `packetId` belongs to the last message sent.
+
+## Sound
+Assistant apps can't return files, so a reply describes sounds: `{"op":"sound","id":"air","sound":{"type":"wind","seconds":8}}`. The studio makes the WAV file on the device (`core/sound/Synth.kt`) and gives the engine a `media` operation with its path. Packets show such media as `{"sound":{...}}` again, never as a path. Exports mix the sounds in the studio and add them to the finished video as AAC.
+
+## Black gaps
+If an edit leaves frames between its first and last full picture where nothing but black shows, and the film didn't have them before, the check before Apply names the times and offers a correction to copy into the chat. The edit can still be applied.

@@ -3,6 +3,7 @@ package studio.bloodshot.core.tools
 import kotlinx.serialization.json.*
 import studio.bloodshot.core.document.*
 import studio.bloodshot.core.engine.FilmEngine
+import studio.bloodshot.core.sound.Sounds
 import studio.bloodshot.core.storage.Film
 
 class Picture(val type: String, val bytes: ByteArray)
@@ -218,7 +219,7 @@ class StudioTools(private val gate: Gatekeeper, private val engine: FilmEngine, 
         fun walk(v: JsonElement, key: String?): JsonElement = when (v) {
             is JsonObject -> JsonObject(v.mapValues { walk(it.value, it.key) })
             is JsonArray -> JsonArray(v.map { walk(it, key) })
-            is JsonPrimitive -> if (v.isString && key != "text" && v.content in files) JsonPrimitive(names[v.content] ?: "(a file that isn't on the list)") else v
+            is JsonPrimitive -> if (v.isString && key != "text" && v.content in files) Sounds(this.film.dir).description(v.content)?.let { JsonObject(mapOf("sound" to it)) } ?: JsonPrimitive(names[v.content] ?: "(a file that isn't on the list)") else v
         }
         return walk(film, null)
     }

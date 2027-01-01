@@ -1,6 +1,7 @@
 package studio.bloodshot.ai.handoff
 
 import kotlinx.serialization.json.*
+import studio.bloodshot.core.sound.Sounds
 
 /** The engine's list of changes, in words a director reads. */
 object Changes {
@@ -26,7 +27,7 @@ object Changes {
             if (a == null || a is JsonNull) { if (id !in shown) out += "Prepares ${source(b, id)}, which isn't on screen yet"; continue }
             if (b == null || b is JsonNull) { out += "Drops ${source(a, id)} from the film's list"; continue }
             if (a is JsonObject && b is JsonObject && a["type"] == b["type"]) for (k in (a.keys + b.keys)) if (a[k] != b[k]) out += "${capital(source(a, id))}: ${field(k)} ${was(a[k], b[k])}"
-            else Unit else out += "Replaces ${source(a, id)} with ${source(b, id)}"
+            else Unit else if (source(a, id) == source(b, id)) out += "${capital(source(a, id))}: made again" else out += "Replaces ${source(a, id)} with ${source(b, id)}"
         }
         for ((id, f) in changes["changed"]?.jsonObject.orEmpty()) {
             val clip = capital(name(clips[id]?.str("src")))
@@ -46,7 +47,7 @@ object Changes {
     }
 
     private fun source(m: JsonElement?, id: String): String {
-        if (m !is JsonObject) return "the file “$id”"
+        if (m !is JsonObject) return if ((m as? JsonPrimitive)?.content?.let(Sounds::isSound) == true) "the sound “$id”" else "the file “$id”"
         return when (m.str("type")) {
             "text" -> "the text “${(m.str("text") ?: "").replace('\n', ' ').let { if (it.length > 40) it.take(39) + "…" else it }}”"
             "solid" -> "a ${m.str("color") ?: "coloured"} shape"

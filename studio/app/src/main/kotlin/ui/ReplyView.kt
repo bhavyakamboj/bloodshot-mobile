@@ -45,6 +45,12 @@ fun ReplyView(studio: Studio, reply: Reply, close: (String?) -> Unit) {
                     Text(reply.summary, style = MaterialTheme.typography.titleMedium)
                     if (reply.older) Text("The film changed after you sent it. This edit still fits, and your later changes stay.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     BeforeAndAfter(studio, reply)
+                    val film by produceState<Film?>(null) { value = withContext(Dispatchers.IO) { studio.open(reply.packet.film) } }
+                    film?.let { Listen(it, reply.after) }
+                    reply.warning?.let { w -> Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.errorContainer).padding(12.dp)) {
+                        Text(w, color = MaterialTheme.colorScheme.onErrorContainer)
+                        reply.repair?.let { fix -> TextButton({ HandoffLauncher(ctx, studio).copy(fix); close("Copied. Paste it into the chat.") }) { Text("Ask ${reply.packet.app.label} to fix it") } }
+                    } }
                     Text("What changes", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
                     if (reply.changes.isEmpty()) Text("Nothing you would see or hear.")
                     reply.changes.take(40).forEach { Text("•  $it") }

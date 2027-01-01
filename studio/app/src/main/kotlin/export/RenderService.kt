@@ -13,6 +13,7 @@ import studio.bloodshot.MainActivity
 import studio.bloodshot.R
 import studio.bloodshot.StudioApp
 import studio.bloodshot.core.document.MotionBlur
+import studio.bloodshot.core.sound.Sounds
 import studio.bloodshot.render.jobs.FilmRenderer
 import studio.bloodshot.render.worker.RenderFailed
 import kotlin.concurrent.thread
@@ -53,7 +54,7 @@ class RenderService : Service() {
                 val doc = film.log.documentAt(revision)!!; val began = System.nanoTime()
                 val pieces = if (frames == 0) emptyList() else MotionBlur.pieces(doc, frames, longest = if (heavy) 48 else 240, most = if (heavy) 4 else 16)
                 val drawn = pieces.map { it.samples }.toSet().associateWith { n -> "$revision-b$n".also { film.snapshot(it, MotionBlur.with(doc, n)) } }
-                val video = r.render(film.dir, revision, pieces, drawn::getValue) { done, left ->
+                val video = r.render(film.dir, revision, pieces, drawn::getValue, { to -> Sounds(film.dir).mix(doc, frames)?.write(to) != null }) { done, left ->
                     update { copy(done = maxOf(this.done, done), left = left.takeIf { step == RenderStatus.Step.DRAWING }, took = ((System.nanoTime() - began) / 1_000_000_000).toInt()) }
                 }
                 update { copy(step = RenderStatus.Step.FINISHING, done = frames, left = null) }

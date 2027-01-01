@@ -117,29 +117,6 @@ object MotionBlur {
     private fun change(v: JsonElement?, t: Float): Float {
         val keys = v as? JsonArray ?: return 0f
         if ((keys.firstOrNull() as? JsonObject)?.get("at") == null || (keys[0].jsonObject["value"] as? JsonPrimitive)?.floatOrNull == null) return 0f
-        return abs(value(keys, t + 0.5f) - value(keys, t - 0.5f))
-    }
-
-    private fun value(keys: JsonArray, t: Float): Float {
-        fun at(i: Int) = keys[i].jsonObject.getValue("at").jsonPrimitive.float
-        fun v(i: Int) = keys[i].jsonObject.getValue("value").jsonPrimitive.float
-        if (t <= at(0)) return v(0)
-        val i = (keys.size - 1 downTo 0).first { at(it) <= t }
-        if (i == keys.size - 1) return v(i)
-        val x = (t - at(i)) / (at(i + 1) - at(i)); val k = keys[i].jsonObject
-        val y = when (k["ease"]?.jsonPrimitive?.content) {
-            "hold" -> 0f
-            "smooth" -> x * x * (3 - 2 * x)
-            "bezier" -> { val b = k.getValue("bezier").jsonArray.map { it.jsonPrimitive.float }; bezier(x, b) }
-            else -> x
-        }
-        return v(i) + (v(i + 1) - v(i)) * y
-    }
-
-    private fun bezier(x: Float, b: List<Float>): Float {
-        fun p(s: Float, a: Float, c: Float) = 3 * (1 - s) * (1 - s) * s * a + 3 * (1 - s) * s * s * c + s * s * s
-        var lo = 0f; var hi = 1f
-        repeat(20) { val m = (lo + hi) / 2; if (p(m, b[0], b[2]) < x) lo = m else hi = m }
-        return p(lo, b[1], b[3])
+        return abs(Keys.value(keys, t + 0.5f) - Keys.value(keys, t - 0.5f))
     }
 }

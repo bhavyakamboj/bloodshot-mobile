@@ -1,6 +1,7 @@
 package studio.bloodshot.core.storage
 
 import studio.bloodshot.core.document.Ids
+import studio.bloodshot.core.sound.Sounds
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -22,7 +23,8 @@ object FilmBackup {
             fun put(name: String, from: InputStream) { z.putNextEntry(ZipEntry(name)); from.use { it.copyTo(z) }; z.closeEntry() }
             put(MARK, "1 ${film.project.id}\n".byteInputStream()); put(SENT, sent.byteInputStream())
             film.dir.walkTopDown().onEnter { it == film.dir || !(it.parentFile == film.dir && it.name in setOf("renders", "proxies")) && !it.name.startsWith(".") }
-                .filter { it.isFile && !(it.parentFile == film.dir && MADE.matches(it.name)) }.sortedBy { it.path }
+                // Sounds are made again from their descriptions.
+                .filter { it.isFile && !Sounds.isSound(it.relativeTo(film.dir).invariantSeparatorsPath) && !(it.parentFile == film.dir && MADE.matches(it.name)) }.sortedBy { it.path }
                 .forEach { put("film/" + it.relativeTo(film.dir).invariantSeparatorsPath, it.inputStream()) }
         }
     }

@@ -241,7 +241,7 @@ private fun FilmBody(studio: Studio, film: Film) {
                 busy?.let { Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp); Text(it) } }
                 note?.let { Text(it, Modifier.padding(top = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }) }
             }
-            item { VideoControls(film.project.id, head, length) }
+            item { VideoControls(film.project.id, head, length) { Listen(film, remember(head) { film.log.document }) } }
             item {
                 Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Text("History", style = MaterialTheme.typography.titleMedium)
@@ -264,7 +264,7 @@ private fun FilmBody(studio: Studio, film: Film) {
 
 /** Makes the video and follows it, whatever screen the render was started from. */
 @Composable
-private fun VideoControls(film: String, head: String, length: Int) {
+private fun VideoControls(film: String, head: String, length: Int, more: @Composable () -> Unit) {
     val ctx = LocalContext.current
     val all by RenderService.state.collectAsState(); val s = all
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { RenderService.start(ctx, film) } // works without it, only silently
@@ -291,6 +291,7 @@ private fun VideoControls(film: String, head: String, length: Int) {
                     if (Build.VERSION.SDK_INT >= 33 && ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) permission.launch(Manifest.permission.POST_NOTIFICATIONS) else RenderService.start(ctx, film)
                 }, enabled = length > 0 && s?.running != true) { Text(if (s?.running == true) "Another film is rendering" else "Make video") }
             }
+            more()
         }
     }
 }

@@ -10,6 +10,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import studio.bloodshot.core.document.*
+import studio.bloodshot.core.sound.Synth
 import studio.bloodshot.core.security.Redactor
 import studio.bloodshot.core.security.SecretStore
 import studio.bloodshot.data.DeviceKey
@@ -82,7 +83,8 @@ class DeviceTest {
         f.edit(f.log.head.id, "longer", "user", "Longer", longer as kotlinx.serialization.json.JsonArray)
         val rev = f.log.head.id; f.snapshot(rev); val seen = ArrayList<Int>()
         val pieces = MotionBlur.pieces(f.log.document, n, 48); assertEquals(6, pieces.size)
-        val video = FilmRenderer(app, s.home, s.renderWorkers).render(f.dir, rev, pieces, { rev }) { done, _ -> seen += done }
+        val video = FilmRenderer(app, s.home, s.renderWorkers).render(f.dir, rev, pieces, { rev }, { Synth.make(kotlinx.serialization.json.buildJsonObject { put("type", kotlinx.serialization.json.JsonPrimitive("wind")); put("seconds", kotlinx.serialization.json.JsonPrimitive(11)) }).write(it); true }) { done, _ -> seen += done }
+        assertEquals("video,audio", s.home.run("ffprobe", video.parentFile!!, "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", video.name).second.trim().lines().joinToString(",") { it.trim().trimEnd(',') })
         assertTrue(video.length() > 0); assertEquals(n, seen.last()); assertEquals(seen.sorted(), seen)
         assertEquals(setOf(video.name, "pieces.txt"), video.parentFile!!.list()!!.toSet())
         s.renderWorkers.forEach { it.trim() }; s.films.delete(f.project.id)

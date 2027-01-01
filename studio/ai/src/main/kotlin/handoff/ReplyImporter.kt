@@ -2,7 +2,7 @@ package studio.bloodshot.ai.handoff
 
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.*
-import studio.bloodshot.core.document.EditResult
+import studio.bloodshot.core.document.Coverage
 import studio.bloodshot.core.storage.Film
 import studio.bloodshot.core.tools.*
 import java.security.MessageDigest
@@ -10,7 +10,9 @@ import java.security.MessageDigest
 /** What a reply from an assistant app turned out to be. Nothing here has changed the film yet. */
 sealed interface Reply {
     /** [changes]: what it does, in plain words. [older]: the film changed since it was sent, and the edit still fits. */
-    class Ready(val packet: Packet, val requestId: String, val summary: String, val ops: JsonArray, val changes: List<String>, val after: JsonObject, val dirty: List<IntRange>, val older: Boolean) : Reply
+    class Ready(val packet: Packet, val requestId: String, val summary: String, val ops: JsonArray, val changes: List<String>, val after: JsonObject, val dirty: List<IntRange>, val older: Boolean,
+        /** Something that will look wrong but can be applied, and a message that asks the assistant to repair it. */
+        val warning: String? = null, val repair: String? = null) : Reply
     class AlreadyDone(val packet: Packet) : Reply
     /** [correction]: a message to send back to the assistant, or null when that wouldn't help. */
     class Problem(val packet: Packet?, val message: String, val correction: String? = null, val sendAgain: Boolean = false) : Reply
@@ -37,7 +39,14 @@ class ReplyImporter(private val log: PacketLog, private val tools: (filmId: Stri
         if (film.log.repeated(request) != null) return Reply.AlreadyDone(p)
         val old = film.log.head.id != p.base && film.log.revisions.takeLastWhile { it.id != p.base }.any { !it.requestId.startsWith(p.id) }
         return when (val r = tools.preview(p.app.caller, ops)) {
-            is StudioTools.Preview.Ready -> Reply.Ready(p, request, b.text("summary")?.trim()?.take(200)?.ifEmpty { null } ?: "Edit from ${p.app.label}", ops, Changes.describe(r.before, r.after, r.changes), r.after, r.dirty, old)
+            is StudioTools.Preview.Ready -> {
+                val rate = film.project.rate.toDouble(); fun black(f: JsonObject) = Coverage.gaps(f, Film.length(f))
+                val gaps = black(r.after).takeIf { it != black(r.before) }.orEmpty().take(6)
+                val times = gaps.joinToString(" and ") { "%.1f to %.1f s".format(java.util.Locale.ROOT, it.first / rate, (it.last + 1) / rate) }
+                Reply.Ready(p, request, b.text("summary")?.trim()?.take(200)?.ifEmpty { null } ?: "Edit from ${p.app.label}", ops, Changes.describe(r.before, r.after, r.changes), r.after, r.dirty, old,
+                    if (gaps.isEmpty()) null else "The picture is black from $times.",
+                    if (gaps.isEmpty()) null else correction(p, "In your edit the picture is black in frames ${gaps.joinToString { "${it.first} to ${it.last}" }} (no background fills it, or something black covers it). Unless I asked for that, let each scene's background start exactly where the last one ends or overlap it, and make moving backgrounds larger than the picture."))
+            }
             is StudioTools.Preview.Refused -> {
                 val e = r.error; val where = e.at?.let { " ($it)" } ?: ""
                 when {

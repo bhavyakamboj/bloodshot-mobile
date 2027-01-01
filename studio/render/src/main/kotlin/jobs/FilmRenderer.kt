@@ -32,8 +32,8 @@ class FilmRenderer(private val ctx: Context, private val home: EngineHome, priva
     fun resume() { paused = false; workers.forEach { it.resume() } }
     fun cancel() { cancelled = true; paused = false; workers.forEach { it.cancel() } }
 
-    /** [snapshot] names the saved film for a number of blur samples. Blocks until the video is ready; throws [RenderFailed]. */
-    fun render(dir: File, name: String, pieces: List<RenderPiece>, snapshot: (Int) -> String, progress: Progress): File {
+    /** [snapshot] names the saved film for a number of blur samples. [sound] writes the film's sound to a WAV file, or returns false if it has none. Blocks until the video is ready; throws [RenderFailed]. */
+    fun render(dir: File, name: String, pieces: List<RenderPiece>, snapshot: (Int) -> String, sound: (File) -> Boolean = { false }, progress: Progress): File {
         if (pieces.isEmpty()) throw RenderFailed("engine", "the film is empty")
         val frames = pieces.last().until
         val codec = if (home.emulated) "prores" else "h264"
@@ -47,7 +47,10 @@ class FilmRenderer(private val ctx: Context, private val home: EngineHome, priva
 
         val made = File(folder, "joined.$end").apply { delete() }
         File(folder, "pieces.txt").writeText(pieces.indices.joinToString("") { "file '$it.$end'\n" })
-        val (code, text) = home.run("ffmpeg", folder, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "concat", "-i", "pieces.txt", "-c", "copy", "-movflags", "+faststart", made.name)
+        val wav = File(folder, "sound.wav"); val heard = sound(wav)
+        val with = if (heard) arrayOf("-i", wav.name, "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k") else arrayOf("-c", "copy")
+        val (code, text) = home.run("ffmpeg", folder, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "concat", "-i", "pieces.txt", *with, "-movflags", "+faststart", made.name)
+        wav.delete()
         if (code != 0) throw RenderFailed(if ("No space" in text) "disk_full" else "encoder", "joining the pieces failed: ${text.takeLast(400)}")
         val n = home.run("ffprobe", folder, "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets", "-of", "csv=p=0", made.name).second.trim().trimEnd(',')
         if (n != "$frames") throw RenderFailed("encoder", "the video has $n frames instead of $frames")

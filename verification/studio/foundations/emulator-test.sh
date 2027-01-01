@@ -27,6 +27,7 @@ tap() { see "$1" 40 || return 1; adb shell input tap $(find_ "$1"); sleep 2; }
 reply() { adb shell "am start -n $PKG/.handoff.ReplyActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '$1'" >/dev/null; sleep 2; }
 hide_keyboard() { adb shell dumpsys input_method | grep -q 'mInputShown=true' && adb shell input keyevent KEYCODE_BACK; sleep 1; }
 
+command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; } >/dev/null 2>&1
 adb shell settings put global hide_error_dialogs 1; adb logcat -c
 adb install -r -g "$APKS/bloodshot-studio.apk" >/dev/null && adb install -r -g "$APKS/studio-device-tests.apk" >/dev/null && good install || { bad install; exit 1; }
 timeout 1500 adb shell am instrument -w -r $PKG.test/androidx.test.runner.AndroidJUnitRunner > "$OUT/device-tests.txt" 2>&1
@@ -42,8 +43,12 @@ reply 'Done! {"summary":"Make the title red","ops":[{"op":"patch","media":"title
 tap "Apply" || return 1; see "By an assistant" 30 || return 1; see "Frame 48" 400 || return 1; shot 7-applied
 reply 'Sorry: {"ops":[{"op":"remove","id":"nobody"}]}'; see "This reply can" 30 || return 1; shot 8-problem; adb shell input keyevent KEYCODE_BACK; sleep 2
 tap "Undo" || return 1; see "Undo: Make the title red" 30 || return 1
+reply 'Here: {"summary":"Add wind","ops":[{"op":"sound","id":"air","sound":{"type":"wind","seconds":4}},{"op":"add","clip":{"id":"air-1","src":"air","track":60,"at":0,"in":0,"duration":96,"gain_db":-6}}]}'; see "Check the edit" 30 || return 1; see "After the edit" 400 || return 1; see "Play sound" 30; shot 20-sound-reply
+tap "Apply" || return 1; see "By an assistant" 30 || return 1; tap "Play sound" || return 1; see "Stop sound" 30; shot 21-playing
 tap "Make video" || return 1; see "Rendering" 60; shot 9-rendering; see "Saved to your gallery" 600 || return 1; shot 10-saved
 [ "$(adb shell "ls '/sdcard/Movies/Bloodshot Studio'" | grep -c 'Night train')" = 1 ] && good "video in the gallery" || bad "video in the gallery"
+adb pull "/sdcard/Movies/Bloodshot Studio" "$OUT/video" >/dev/null; for v in "$OUT"/video/*.mp4; do ffmpeg -hide_banner -i "$v" -af volumedetect -f null - 2>&1 | grep -E "Duration|Stream.*(Video|Audio)|mean_volume" | tee "$OUT/video.txt"; done
+grep -q mean_volume "$OUT/video.txt" && good "the video has sound" || bad "the video has sound"
 copies() { adb shell "ls '/sdcard/Download/Bloodshot Studio'" 2>/dev/null | grep -c 'Night train'; }
 sleep 6; [ "$(copies)" = 1 ] && good "copy of the film in Download" || bad "copy of the film in Download"
 adb shell wm size 2960x1848; adb shell wm density 320; sleep 6; see "Frame 48" 400 || return 1; shot 11-tablet
@@ -53,12 +58,11 @@ adb shell am force-stop $PKG; adb shell settings put system font_scale 1.0; adb 
 # A new install has no films and isn't allowed to read the old one's files until the director picks the folder.
 adb uninstall $PKG >/dev/null; adb install -g "$APKS/bloodshot-studio.apk" >/dev/null; adb shell am start -W -n $PKG/.MainActivity >/dev/null; see "No films yet" 60 || return 1; shot 16-new-install
 tap "Restore films" || return 1; sleep 3; shot 17-picker; ANY_CASE=1 tap "use this folder" || return 1; ANY_CASE=1 tap "allow" || return 1
-see "Night train" 60 || return 1; tap "Night train"; see "Undo: Make the title red" 60; see "Frame 48" 400; shot 18-restored
+see "Night train" 60 || return 1; tap "Night train"; see "Add wind" 60; see "Play sound" 30; see "Frame 48" 400; shot 18-restored
 }
 screens || shot 19-stopped-here
 adb logcat -d -b crash > "$OUT/crash.txt"; adb logcat -d > "$OUT/logcat.txt"
 grep -q "Process: $PKG" "$OUT/crash.txt" && { bad "no crashes"; head -60 "$OUT/crash.txt"; } || good "no crashes"
-command -v ffmpeg >/dev/null || { sudo apt-get update -qq; sudo apt-get install -y -qq ffmpeg; } >/dev/null 2>&1
 for f in "$OUT"/*-*.png; do  # small copies in the log, as text; base64 -d turns them back into pictures
   ffmpeg -v error -y -i "$f" -vf "scale='min(900,iw/2)':-2" -q:v 6 "${f%.png}.jpg" && { echo "== picture $(basename "${f%.png}.jpg")"; base64 "${f%.png}.jpg"; echo "== end"; }
 done

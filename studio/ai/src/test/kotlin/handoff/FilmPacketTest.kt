@@ -44,7 +44,7 @@ class FilmPacketTest {
     @Test fun `every example in the guide works`() {
         val raw = PacketBuilder::class.java.getResource("/guide/edits.md")!!.readText()
         val d = Desk(); val examples = Regex("```ops\n(.*?)```", RegexOption.DOT_MATCHES_ALL).findAll(raw).map { it.groupValues[1] }.toList()
-        assertEquals(7, examples.size)
+        assertEquals(8, examples.size)
         for (e in examples) { val r = d.read(d.block(d.send().packet, e)).ready(); assertTrue(d.importer.accept(r).ok, e) }
         assertTrue(engine.validate(File(d.film.dir, "project.json")).ok)
     }
@@ -54,7 +54,7 @@ class FilmPacketTest {
         val b = d.send()
         for (w in listOf("Make the title red", "The end", b.packet.id, d.film.log.head.id, "```bloodshot-edit", "photo", "six frames")) assertTrue(w in b.text, w)
         assertFalse("secret-name" in b.text); assertFalse(tmp.root.path in b.text)
-        assertTrue(b.text.length < 14_000, "${b.text.length} characters")
+        assertTrue(b.text.length < 20_000, "${b.text.length} characters")
         assertEquals(b.packet, PacketLog(File(tmp.root, "packets.json")).find(b.packet.id)) // survives a restart
     }
 
@@ -108,5 +108,22 @@ class FilmPacketTest {
         val r = d.read(d.block(p, """[{"op":"generate","id":"s","source":{"type":"solid","color":"#112233"}},{"op":"add","clip":{"id":"c","src":"s","track":3,"at":24,"in":0,"duration":24}},
           {"op":"set","id":"name","fields":{"at":0,"transform":{"tx":5}}},{"op":"patch","media":"title","props":{"text":"Bye"}},{"op":"generate","id":"x","source":{"type":"text","text":"Unused","size":20}}]""")).ready()
         assertEquals(setOf("Adds a #112233 shape from 1.0 s to 2.0 s", "The text “Hello”: words Hello → Bye", "Prepares the text “Unused”, which isn't on screen yet", "The text “Bye”: starts at 0.0 s instead of 0.5 s", "The text “Bye”: movement changes"), r.changes.toSet())
+    }
+
+    @Test fun `sounds are made on the device, and the assistant sees what they are made from`() {
+        val d = Desk(); val p = d.send().packet
+        fun ops(type: String) = """[{"op":"sound","id":"air","sound":{"type":"$type","seconds":2}},{"op":"add","clip":{"id":"air-1","src":"air","track":60,"at":0,"in":0,"duration":48}}]"""
+        d.read(d.block(p, ops("dog"))).let { it as Reply.Problem }.let { assertTrue("there is no sound called dog" in it.message && "wind" in it.correction!!, it.message) }
+        val r = d.read(d.block(p, ops("wind"))).ready(); assertEquals(listOf("Adds the sound “air” from 0.0 s to 2.0 s"), r.changes); assertTrue(d.importer.accept(r).ok)
+        val sent = d.send().text; assertTrue("\"air\":{\"sound\":{\"type\":\"wind\",\"seconds\":2}}" in sent); assertFalse("media/sound" in sent)
+        val again = d.read(d.block(p, """[{"op":"sound","id":"air","sound":{"type":"rain","seconds":2}}]""")).ready(); assertEquals(listOf("The sound “air”: made again"), again.changes)
+        assertTrue(d.importer.accept(again).ok)
+    }
+
+    @Test fun `a black gap is pointed out, and can still be applied`() {
+        val d = Desk(); val p = d.send().packet
+        val r = d.read(d.block(p, """[{"op":"trim","id":"back","start":0,"end":40},{"op":"duplicate","id":"back","new_id":"back-2","track":0,"at":60}]""")).ready()
+        assertEquals("The picture is black from 1.7 to 2.5 s.", r.warning); assertTrue("frames 40 to 59" in r.repair!!)
+        assertNull(d.read(d.block(p)).ready().warning)
     }
 }

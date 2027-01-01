@@ -47,6 +47,8 @@ For a new scene, or when I ask for something better, richer or more cinematic, b
 - Light: one source with `glow`, and three or four related colours. Contrast above 1.05 crushes dark skies.
 - Words: few and large (150 to 240 on 1920x1080), clear of the edges, with a soft `drop_shadow`. Vary the size between title and small lines.
 - Finish: `shutter` once for motion blur, and an `adjustment` clip on the top track with light grain only. Every effect on a full-size layer costs render time, so set colours in the sources and not with `grade`, and use `glow` or `blur` on one or two small layers.
+- No black: start on a full picture at frame 0. Go from scene to scene with a cut, or dissolve: start the next scene 12 frames early on higher tracks, with `fade_in` 12 on all its layers. Don't fade to or from black unless I ask. Backgrounds always fill the picture; if one moves, make it larger than the picture. Let ground layers reach the bottom edge.
+- Sound: every scene needs some. See the sound part below.
 - Time: 3 to 5 seconds a scene. Change the picture between scenes, not only the words.
 A whole scene, after the first 96 frames. Group keys count from the start of the film, clip keys from the start of the clip. Fit sizes to this film's picture:
 ```ops
@@ -66,3 +68,20 @@ A whole scene, after the first 96 frames. Group keys count from the start of the
  {"op":"generate","id":"finish","source":{"type":"adjustment"}},
  {"op":"add","clip":{"id":"finish-1","src":"finish","track":20,"at":0,"in":0,"duration":192,"effects":[{"type":"film_grain","amount":0.35}]}}]
 ```
+
+## Sound
+`sound` makes a sound from a description. It is a source like any other: play it with clips, on tracks 60 and up, without `rect`. Clips may overlap on different tracks. `seconds` should be at least as long as its clip. To change a sound, send `sound` again with the same id.
+```ops
+[{"op":"sound","id":"air","sound":{"type":"wind","seconds":8,"strength":0.4}},
+ {"op":"add","clip":{"id":"air-1","src":"air","track":60,"at":0,"in":0,"duration":192,"gain_db":-10,"fade_in":24,"fade_out":24}},
+ {"op":"sound","id":"hit","sound":{"type":"boom","seconds":3,"strength":0.7}},
+ {"op":"add","clip":{"id":"hit-1","src":"hit","track":61,"at":96,"in":0,"duration":72,"gain_db":-6}},
+ {"op":"sound","id":"score","sound":{"type":"music","seconds":8,"bpm":72,"parts":[
+  {"instrument":"pad","level":0.5,"notes":"[D3 F3 A3]/4 [Bb2 D3 F3]/4"},
+  {"instrument":"piano","level":0.6,"notes":"A4/1 F4/1 D5/2 -/1 C5/1 A4/2"},
+  {"instrument":"bass","level":0.5,"notes":"D2/4 Bb1/4"}]}},
+ {"op":"add","clip":{"id":"score-1","src":"score","track":62,"at":0,"in":0,"duration":192,"gain_db":-4,"fade_out":36}}]
+```
+- Lasting types, which need `seconds`: wind, rain, waves, fire, rumble, hum, train, heartbeat, clock, footsteps. Single ones: whoosh, riser, boom, thud, click, bell, sparkle, horn. All take `strength` 0 to 1 and `space` (echo) 0 to 1; hum, bell, sparkle and horn take `note`; train, heartbeat, clock and footsteps take `bpm`.
+- Music: notes are `C4/2` (two beats), `[C4 E4 G4]/4` (a chord) and `-/1` (a rest). A part repeats until the music ends, unless `repeat` is false; `start` is in beats. Instruments: pad, strings, piano, pluck, bass, flute, bell, and drums with kick, snare, hat, tom, boom, shaker.
+- Mix: music at -6 to -3 dB, lasting sounds at -14 to -8, single ones at -8 to -3. Put a whoosh just before a cut and a boom or riser on the title. Write a real tune that fits the mood, and let all sound end softly.

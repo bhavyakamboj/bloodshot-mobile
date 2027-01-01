@@ -2,6 +2,8 @@ package studio.bloodshot.core.tools
 
 import kotlinx.serialization.json.*
 import studio.bloodshot.core.document.*
+import studio.bloodshot.core.sound.BadSound
+import studio.bloodshot.core.sound.Sounds
 import studio.bloodshot.core.storage.Film
 import studio.bloodshot.core.storage.sha256
 
@@ -105,12 +107,22 @@ class Gatekeeper(
         val op = e.jsonObject; val name = op.getValue("op").jsonPrimitive.content; val at = "ops[$i]"
         if (name !in OPS) throw ToolError(Code.INVALID_OP, "there is no such operation", "$at.op")
         if (caller.tier == Tier.REDUCED) simple(name, op, at)
+        if (name == "sound") return@mapIndexed sound(op, at)
         if (name == "media") {
             if ("path" !in op) throw ToolError(Code.UNSUPPORTED, "only files from the film's list can be used", at, "Give path as asset:@handle.")
             if ((op["path"] as? JsonPrimitive)?.content?.startsWith(ASSET) != true) throw notAFile("$at.path")
         }
         translate(op, null, at) as JsonObject
     })
+
+    /** `sound` is the studio's own operation: it makes the sound and gives the engine the file. */
+    private fun sound(op: JsonObject, at: String): JsonObject {
+        val id = (op["id"] as? JsonPrimitive)?.contentOrNull ?: throw ToolError(Code.INVALID_OP, "give the sound an id", "$at.id")
+        val d = op["sound"] as? JsonObject ?: throw ToolError(Code.INVALID_OP, "describe the sound", "$at.sound")
+        for (k in op.keys - setOf("op", "id", "sound")) throw ToolError(Code.INVALID_OP, "this operation has no $k", "$at.$k", "Add a clip with the sound's id as src to play it.")
+        val path = try { Sounds(film.dir).make(d) } catch (e: BadSound) { throw ToolError(Code.INVALID_OP, e.message!!, "$at.sound.${e.at}") }
+        return buildJsonObject { put("op", "media"); put("id", id); put("path", path) }
+    }
 
     private fun translate(v: JsonElement, key: String?, at: String): JsonElement = when (v) {
         is JsonObject -> JsonObject(v.mapValues { (k, x) -> translate(x, k.substringAfterLast('.'), "$at.$k") })
@@ -142,7 +154,7 @@ class Gatekeeper(
     /** Looks at the film an AI's edit would give. Runs before anything is saved. Undo goes through here too. */
     fun allow(before: JsonObject, after: JsonObject, dirty: List<IntRange>): EditResult.Refused? {
         val p = film.project
-        val known = files(before) + p.assets.map { it.source }
+        val known = files(before) + p.assets.map { it.source } + files(after).filter { Sounds(film.dir).description(it) != null }
         for (f in files(after)) if (f !in known) return refuse(Code.MISSING_ASSET, "the edit uses a file that isn't on the film's list")
         for (l in p.locks) {
             if (l == Project.KIT) {
@@ -191,7 +203,7 @@ class Gatekeeper(
     companion object {
         const val ASSET = "asset:@"
         private val OPS = setOf("add", "duplicate", "insert", "lift", "set", "patch", "remove", "split", "trim", "roll", "transition", "slide", "slip",
-            "shift_keys", "scale_keys", "scale_values", "group", "ungroup", "media", "generate", "unmedia", "marker", "unmarker", "shutter", "optical_glow")
+            "sound", "shift_keys", "scale_keys", "scale_values", "group", "ungroup", "media", "generate", "unmedia", "marker", "unmarker", "shutter", "optical_glow")
         private val SIMPLE_OPS = setOf("trim", "roll", "slide", "slip", "split", "duplicate", "remove")
         private val SIMPLE_PROPS = setOf("text", "color", "from", "to", "size", "weight", "align", "alpha", "opacity")
         private val SIMPLE_FIELDS = setOf("at", "in", "duration", "track", "opacity")

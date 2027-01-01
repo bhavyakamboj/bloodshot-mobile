@@ -5,6 +5,7 @@ import kotlinx.serialization.json.*
 import studio.bloodshot.core.document.*
 import studio.bloodshot.core.engine.EngineReply
 import studio.bloodshot.core.engine.FilmEngine
+import studio.bloodshot.core.sound.Sounds
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -117,6 +118,7 @@ class ProjectStore(private val root: File, private val engine: FilmEngine, priva
             val dir = File(root, id)
             // Left behind by an earlier run of the app. Workers end with the app, so nothing uses them.
             dir.listFiles().orEmpty().filter { Regex("(revision-|ops|check).*\\.json(\\.tmp)?").matches(it.name) }.forEach { it.delete() }
+            Sounds(dir).complete()
             val log = RevisionLog.open(dir, engine)
             val p = runCatching { Film.json.decodeFromString<Project>(File(dir, STUDIO).readText()) }.getOrElse { throw DamagedFilm("studio.json can't be read") }
             // The history is written first, so it wins if the app stopped in between.
