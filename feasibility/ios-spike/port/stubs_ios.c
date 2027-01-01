@@ -12,3 +12,7 @@ uint64_t blood_mac_set_external_texture(uint64_t host, uint64_t slot, uint64_t k
 void blood_mac_set_post_pass(uint64_t host, void *fn, void *ctx) {
     (void)host; (void)fn; (void)ctx;
 }
+
+/* The Linux text code defines this (src/linux/project_type.h). The macOS text code does not, and a
+ * one-frame still starts with no project fonts, so nothing needs resetting. Spike only. */
+void bloodshot_project_fonts_reset(void) { }
