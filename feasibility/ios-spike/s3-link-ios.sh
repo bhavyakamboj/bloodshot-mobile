@@ -53,5 +53,32 @@ xcrun clang -dynamiclib -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SD
   -framework Accelerate -framework UniformTypeIdentifiers -lz > "$DIR/link.log" 2>&1
 echo "  link exit $? (log: $DIR/link.log)"
 echo "  undefined symbols (first 30):"; grep -o "Undefined symbols.*\|\"_[^\"]*\"" "$DIR/link.log" | head -30 | sed 's/^/      /'
-echo "== 6. Draw one film: NOT RUN. Needs an installed iOS simulator runtime and a host app. Waiting for Bhavya's OK."
+echo "== 6. Draw one sample film (one still frame) in the iPad simulator"
+FILM="$DIR/film-01-type-shapes.json"
+curl -fsSL https://raw.githubusercontent.com/bhavyakamboj/bloodshot-mobile/e56939a4b9cfa084aba0dcada57ccdacbf841ce6/engine/golden/01-type-shapes.json -o "$FILM" || echo "  could not fetch the sample film"
+DRAW_OK=0
+if xcrun clang -std=c23 -c -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -o "$DIR/obj-draw.o" "$DIR/spike/feasibility/ios-spike/port/draw_main.c" > "$DIR/draw-build.log" 2>&1 \
+   && xcrun clang -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -o "$DIR/draw-sim" "$DIR/obj-draw.o" "${objs[@]}" \
+      -framework Foundation -framework UIKit -framework QuartzCore -framework Metal -framework MetalKit -framework CoreText -framework CoreGraphics \
+      -framework ImageIO -framework VideoToolbox -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface \
+      -framework Accelerate -framework UniformTypeIdentifiers -lz > "$DIR/draw-link.log" 2>&1; then
+  echo "  draw binary: built"; DRAW_OK=1
+else
+  echo "  draw binary: FAILED (logs: $DIR/draw-build.log, $DIR/draw-link.log)"; grep "Undefined\|error:" "$DIR/draw-link.log" "$DIR/draw-build.log" 2>/dev/null | head -8 | sed 's/^/      /'
+fi
+UDID="$(xcrun simctl list devices booted 2>/dev/null | grep -m1 -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')"
+if [ -z "$UDID" ]; then
+  UDID="$(xcrun simctl list devices available 2>/dev/null | grep -i 'ipad' | grep -m1 -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')"
+  if [ -n "$UDID" ]; then xcrun simctl boot "$UDID" 2>/dev/null && echo "  booted an iPad simulator: $UDID" && sleep 20; fi
+fi
+echo "  simulator: ${UDID:-none}"
+if [ "$DRAW_OK" = 1 ] && [ -n "$UDID" ] && [ -s "$FILM" ]; then
+  mkdir -p "$DIR/out-film"; rm -f "$DIR/out-film/f48.png"
+  xcrun simctl spawn "$UDID" "$DIR/draw-sim" still "$FILM" --engine metal --at f48 -o "$DIR/out-film/f48.png" > "$DIR/draw-run.log" 2>&1
+  echo "  draw run: exit $? (log: $DIR/draw-run.log)"; head -5 "$DIR/draw-run.log" | sed 's/^/      /'
+  if [ -s "$DIR/out-film/f48.png" ]; then echo "  RESULT: PASS, frame saved at $DIR/out-film/f48.png ($(wc -c < "$DIR/out-film/f48.png") bytes)"; else echo "  RESULT: FAIL, no frame written"; fi
+else
+  echo "  RESULT: draw not run (binary, film or simulator missing)"
+fi
+echo "Paste this whole output back."
 echo "Paste this whole output back."
