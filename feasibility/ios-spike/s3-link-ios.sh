@@ -54,7 +54,7 @@ xcrun clang -dynamiclib -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SD
   -framework ImageIO -framework VideoToolbox -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface \
   -framework Accelerate -framework UniformTypeIdentifiers -lz > "$DIR/link.log" 2>&1
 echo "  link exit $? (log: $DIR/link.log)"
-echo "  undefined symbols (first 30):"; grep -o "Undefined symbols.*\|\"_[^\"]*\"" "$DIR/link.log" | head -30 | sed 's/^/      /'
+echo "  undefined symbols (all, unique):"; grep -o '"_[^"]*"' "$DIR/link.log" 2>/dev/null | sort -u | sed 's/^/      /'
 echo "== 6. Draw one sample film (one still frame) in the iPad simulator"
 FILM="$DIR/film-01-type-shapes.json"
 curl -fsSL https://raw.githubusercontent.com/bhavyakamboj/bloodshot-mobile/e56939a4b9cfa084aba0dcada57ccdacbf841ce6/engine/golden/01-type-shapes.json -o "$FILM" || echo "  could not fetch the sample film"
@@ -66,7 +66,7 @@ if xcrun clang -std=c23 -c -target arm64-apple-ios18.0-simulator -isysroot "$SIM
       -framework Accelerate -framework UniformTypeIdentifiers -lz > "$DIR/draw-link.log" 2>&1; then
   echo "  draw binary: built"; DRAW_OK=1
 else
-  echo "  draw binary: FAILED (logs: $DIR/draw-build.log, $DIR/draw-link.log)"; grep "Undefined\|error:" "$DIR/draw-link.log" "$DIR/draw-build.log" 2>/dev/null | head -8 | sed 's/^/      /'
+  echo "  draw binary: FAILED (logs: $DIR/draw-build.log, $DIR/draw-link.log)"; echo "      every missing symbol (unique):"; grep -o '"_[^"]*"' "$DIR/draw-link.log" 2>/dev/null | sort -u | sed 's/^/        /'; echo "      last lines of the build log:"; tail -4 "$DIR/draw-build.log" 2>/dev/null | sed 's/^/        /'
 fi
 UDID="$(xcrun simctl list devices booted 2>/dev/null | grep -m1 -oE '[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}')"
 if [ -z "$UDID" ]; then
