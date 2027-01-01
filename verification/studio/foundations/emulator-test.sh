@@ -36,6 +36,7 @@ grep -E "^OK \(6 tests\)" "$OUT/device-tests.txt" && good "device tests" || { ba
 
 screens() { # stops at the first thing that is missing, since the rest depends on it
 adb shell pm clear $PKG >/dev/null; adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS; adb shell am start -W -n $PKG/.MainActivity > "$OUT/start.txt"; see "No films yet" 60 || return 1; shot 1-empty
+tap "Settings"; sleep 5; see "This phone, last minute" 10 || return 1; shot 1b-settings; tap "Films" || return 1
 tap "New film" || return 1; tap "Title" || return 1; adb shell input text "Night%strain"; sleep 1; hide_keyboard
 shot 2-new; tap "Make film" || return 1; see "Frame 48" 400 || return 1; shot 3-film
 tap "What should change?" || return 1; adb shell input text "Make%sthe%stitle%sred"; sleep 1; hide_keyboard; tap "Send to Claude" || return 1; see "Send to Claude?" 10 || return 1; shot 4-first-send
