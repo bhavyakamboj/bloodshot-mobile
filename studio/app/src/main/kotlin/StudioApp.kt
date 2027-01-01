@@ -12,6 +12,7 @@ import studio.bloodshot.data.RoomIndex
 import studio.bloodshot.engine.EngineHome
 import studio.bloodshot.render.worker.RenderWorkerClient
 import studio.bloodshot.ai.handoff.PacketLog
+import studio.bloodshot.export.Backups
 import studio.bloodshot.ai.handoff.ReplyImporter
 import studio.bloodshot.core.tools.*
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,17 +49,27 @@ class Studio(app: Application) {
     val engine = ProgramEngine(listOf(home.timelineTool), home.env())
     /** Goes up whenever any film changes, so that screens read it again. */
     val changed = MutableStateFlow(0)
-    val films = ProjectStore(File(app.filesDir, "films").apply { mkdirs() }, engine, Watched(RoomIndex.open(app)) { changed.update { n -> n + 1 } })
+    val folder = File(app.filesDir, "films").apply { mkdirs() }
+    val films = ProjectStore(folder, engine, Watched(RoomIndex.open(app)) { changed.update { n -> n + 1 } })
     val redactor = Redactor()
     val secrets = SecretStore(File(app.noBackupFilesDir, "secrets.json"), DeviceKey::get, redactor)
     /** One worker for looking at frames, and one for rendering videos, so that neither waits for the other. */
     val worker = RenderWorkerClient(app, 0)
-    val renderWorker = RenderWorkerClient(app, 1)
+    val renderWorkers = List(3) { RenderWorkerClient(app, it + 1) }
+    private val settings = app.getSharedPreferences("settings", 0)
+    /** Renders with as many workers as help, and with less motion blur. */
+    val heavy = MutableStateFlow(settings.getBoolean("heavy", false))
+    fun setHeavy(on: Boolean) { heavy.value = on; settings.edit().putBoolean("heavy", on).apply() }
     val packets = PacketLog(File(app.filesDir, "packets.json"))
+    val backups = Backups(app, this)
     private val desks = ConcurrentHashMap<String, StudioTools>()
     val replies = ReplyImporter(packets) { id -> runCatching { open(id) }.getOrNull()?.let { it to tools(it) } }
     /** Films that couldn't be opened, with the reason. */
-    val damaged = films.rebuild()
+    @Volatile var damaged = films.rebuild()
+        private set
+    fun rebuild() { damaged = films.rebuild() }
+
+    init { backups.watch() }
 
     fun open(id: String) = films.open(id).also { home.beside(it.dir) }
 

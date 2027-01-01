@@ -19,7 +19,7 @@ class RenderFailed(val code: String, detail: String) : Exception(detail)
 data class Segment(val file: File, val sha256: String, val frames: Int)
 
 /** The studio's end of one worker, used from a background thread. One request at a time. */
-class RenderWorkerClient(private val ctx: Context, slot: Int) {
+class RenderWorkerClient(private val ctx: Context, private val slot: Int) {
     private val service = listOf(RenderWorker0::class, RenderWorker1::class, RenderWorker2::class, RenderWorker3::class)[slot].java
     private val lock = Object()
     private var worker: IRenderWorker? = null
@@ -42,7 +42,7 @@ class RenderWorkerClient(private val ctx: Context, slot: Int) {
     private fun gone() { synchronized(lock) { worker = null }; job?.completeExceptionally(RenderFailed("gpu_lost", "the render process ended")) }
 
     private fun connect(): IRenderWorker = synchronized(lock) {
-        if (!bound) bound = ctx.bindService(Intent(ctx, service), Context.BIND_AUTO_CREATE, { it.run() }, connection)
+        if (!bound) bound = ctx.bindService(Intent(ctx, service), Context.BIND_AUTO_CREATE or if (slot == 0) 0 else Context.BIND_IMPORTANT, { it.run() }, connection)
         val end = System.nanoTime() + 20_000_000_000
         while (worker == null) {
             val left = (end - System.nanoTime()) / 1_000_000

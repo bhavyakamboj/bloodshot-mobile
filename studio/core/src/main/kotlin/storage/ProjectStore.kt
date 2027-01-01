@@ -148,6 +148,6 @@ class ProjectStore(private val root: File, private val engine: FilmEngine, priva
 
     companion object {
         const val STUDIO = "studio.json"
-        private val FOLDERS = listOf("media", "proxies", "takes", "renders")
+        internal val FOLDERS = listOf("media", "proxies", "takes", "renders")
     }
 }

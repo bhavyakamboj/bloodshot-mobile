@@ -46,7 +46,7 @@ For a new scene, or when I ask for something better, richer or more cinematic, b
 - Movement: something always moves. Give near and far layers their own `group` so near ones slide faster. Let words arrive over 15 to 30 frames, then keep a slow push of about 5%.
 - Light: one source with `glow`, and three or four related colours. Contrast above 1.05 crushes dark skies.
 - Words: few and large (150 to 240 on 1920x1080), clear of the edges, with a soft `drop_shadow`. Vary the size between title and small lines.
-- Finish: `shutter` once for motion blur, and an `adjustment` clip on the top track with light grain.
+- Finish: `shutter` once for motion blur, and an `adjustment` clip on the top track with light grain only. Every effect on a full-size layer costs render time, so set colours in the sources and not with `grade`, and use `glow` or `blur` on one or two small layers.
 - Time: 3 to 5 seconds a scene. Change the picture between scenes, not only the words.
 A whole scene, after the first 96 frames. Group keys count from the start of the film, clip keys from the start of the clip. Fit sizes to this film's picture:
 ```ops
@@ -64,5 +64,5 @@ A whole scene, after the first 96 frames. Group keys count from the start of the
  {"op":"generate","id":"head","source":{"type":"text","text":"Homeward","size":210,"color":"#FFF3E0","weight":"bold","align":"center","tracking_em":0.02,"animator":{"ty":70,"opacity":0,"selector":{"shape":"ramp_up","end":0.45,"offset":[{"at":4,"value":-0.45,"ease":"smooth"},{"at":34,"value":1}]}}}},
  {"op":"add","clip":{"id":"head-1","src":"head","track":14,"at":96,"in":0,"duration":96,"rect":[160,260,1600,300],"effects":[{"type":"drop_shadow","radius":30,"dy":10,"tint":[0,0,0,0.5]}],"transform":{"scale_x":[{"at":0,"value":1},{"at":96,"value":1.05}],"scale_y":[{"at":0,"value":1},{"at":96,"value":1.05}]}}},
  {"op":"generate","id":"finish","source":{"type":"adjustment"}},
- {"op":"add","clip":{"id":"finish-1","src":"finish","track":20,"at":0,"in":0,"duration":192,"effects":[{"type":"grade","saturation":1.1},{"type":"film_grain","amount":0.35}]}}]
+ {"op":"add","clip":{"id":"finish-1","src":"finish","track":20,"at":0,"in":0,"duration":192,"effects":[{"type":"film_grain","amount":0.35}]}}]
 ```

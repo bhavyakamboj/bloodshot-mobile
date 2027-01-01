@@ -7,3 +7,5 @@ android {
     defaultConfig { minSdk = 31; ndk { abiFilters += "arm64-v8a" } }
     buildFeatures { aidl = true }
 }
+
+dependencies { implementation(project(":core")) }

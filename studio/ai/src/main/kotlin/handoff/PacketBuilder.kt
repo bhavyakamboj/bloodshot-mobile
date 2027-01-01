@@ -30,8 +30,10 @@ class PacketLog(private val file: File) {
     @Synchronized fun find(id: String) = all.firstOrNull { it.id == id }
     /** The last packet for a film, for a reply that lost its ID. */
     @Synchronized fun latest(film: String?) = all.lastOrNull { film == null || it.film == film }
-    @Synchronized fun add(p: Packet) {
-        all += p
+    @Synchronized fun of(film: String) = all.filter { it.film == film }
+    @Synchronized fun add(p: Packet) = addAll(listOf(p))
+    @Synchronized fun addAll(new: List<Packet>) {
+        all += new.filter { n -> all.none { it.id == n.id } }
         while (all.size > 500) all.removeAt(0)
         val tmp = File(file.path + ".tmp"); tmp.writeText(Json.encodeToString<List<Packet>>(all)); check(tmp.renameTo(file)) { "can't save what was sent" }
     }

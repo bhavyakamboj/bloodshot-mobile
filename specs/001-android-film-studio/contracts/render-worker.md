@@ -26,3 +26,7 @@ Between the render manager and a worker service process (`:render0` to `:render3
 - One more failure code, `cancelled`, answers a cancelled request.
 - `gpu_mismatch` is not raised yet; it needs the calibration in T061. The engine has no CPU drawing, so `path: cpu` is refused.
 - An idle worker frees memory by ending its process, because the engine keeps its graphics memory until then.
+
+**Speed (added after the first real films)**
+- The engine draws each frame `shutter_samples` times. `MotionBlur` lowers that to what each part of the film needs, and the render is cut into pieces accordingly.
+- Heavy mode uses up to three workers. `Crowd` adds one at a time and keeps it only if it brings a tenth more. It goes back to one when the phone is very hot, when memory is short or when a worker fails. Blur is limited to four samples.

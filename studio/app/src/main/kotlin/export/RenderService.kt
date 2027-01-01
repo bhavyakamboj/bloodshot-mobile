@@ -12,12 +12,13 @@ import kotlinx.coroutines.flow.StateFlow
 import studio.bloodshot.MainActivity
 import studio.bloodshot.R
 import studio.bloodshot.StudioApp
+import studio.bloodshot.core.document.MotionBlur
 import studio.bloodshot.render.jobs.FilmRenderer
 import studio.bloodshot.render.worker.RenderFailed
 import kotlin.concurrent.thread
 
 /** The render in hand or the last one. [left]: seconds, once the speed is known. */
-data class RenderStatus(val film: String, val revision: String, val title: String, val step: Step, val done: Int = 0, val total: Int, val left: Int? = null, val saved: Uri? = null, val why: String? = null) {
+data class RenderStatus(val film: String, val revision: String, val title: String, val step: Step, val done: Int = 0, val total: Int, val left: Int? = null, val saved: Uri? = null, val why: String? = null, val heavy: Boolean = false, val took: Int = 0) {
     enum class Step { DRAWING, PAUSED, FINISHING, DONE, FAILED, CANCELLED }
     val running get() = step <= Step.FINISHING
 }
@@ -40,20 +41,20 @@ class RenderService : Service() {
     }
 
     private fun start(i: Intent) {
-        val id = i.getStringExtra("film")!!; val studio = (application as StudioApp).studio
-        val r = FilmRenderer(studio.home, studio.renderWorker); renderer = r
+        val id = i.getStringExtra("film")!!; val studio = (application as StudioApp).studio; val heavy = studio.heavy.value
+        val r = FilmRenderer(this, studio.home, if (heavy) studio.renderWorkers else studio.renderWorkers.take(1)); renderer = r
         val film = studio.open(id); val revision = film.log.head.id; val frames = film.length
-        status.value = RenderStatus(id, revision, film.project.title, RenderStatus.Step.DRAWING, total = frames)
+        status.value = RenderStatus(id, revision, film.project.title, RenderStatus.Step.DRAWING, total = frames, heavy = heavy)
         val n = notification(status.value!!)
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(1, n)
         thread(name = "render") {
             val lock = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bloodshot:render").apply { acquire(6 * 3600_000L) }
             try {
-                film.snapshot(revision)
-                var speed = 0f
-                val video = r.render(film.dir, revision, frames) { done, fps ->
-                    if (fps > 0) speed = fps
-                    update { copy(done = maxOf(this.done, done), left = if (speed > 0 && step == RenderStatus.Step.DRAWING) ((frames - done) / speed).toInt() + 1 else null) }
+                val doc = film.log.documentAt(revision)!!; val began = System.nanoTime()
+                val pieces = if (frames == 0) emptyList() else MotionBlur.pieces(doc, frames, longest = if (heavy) 48 else 240, most = if (heavy) 4 else 16)
+                val drawn = pieces.map { it.samples }.toSet().associateWith { n -> "$revision-b$n".also { film.snapshot(it, MotionBlur.with(doc, n)) } }
+                val video = r.render(film.dir, revision, pieces, drawn::getValue) { done, left ->
+                    update { copy(done = maxOf(this.done, done), left = left.takeIf { step == RenderStatus.Step.DRAWING }, took = ((System.nanoTime() - began) / 1_000_000_000).toInt()) }
                 }
                 update { copy(step = RenderStatus.Step.FINISHING, done = frames, left = null) }
                 val uri = Exporter.save(this, video, film.project.title)
@@ -63,7 +64,7 @@ class RenderService : Service() {
                 val stopped = (e as? RenderFailed)?.code == "cancelled"
                 update { copy(step = if (stopped) RenderStatus.Step.CANCELLED else RenderStatus.Step.FAILED, left = null, why = (e as? RenderFailed)?.let { x -> "${WHY[x.code] ?: "The renderer failed"} (${x.code}). ${x.message.orEmpty().take(300)}" } ?: e.message) }
             } finally {
-                lock.release(); studio.renderWorker.trim(); studio.renderWorker.release() // gives the graphics memory back
+                lock.release(); studio.renderWorkers.forEach { it.trim(); it.release() } // gives the graphics memory back
                 renderer = null
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 status.value?.takeIf { it.step != RenderStatus.Step.CANCELLED }?.let { getSystemService(NotificationManager::class.java).notify(2, notification(it)) }
@@ -100,11 +101,12 @@ class RenderService : Service() {
         fun start(ctx: Context, film: String) { ctx.startForegroundService(Intent(ctx, RenderService::class.java).putExtra("film", film)) }
         fun tell(ctx: Context, what: String) { ctx.startService(Intent(ctx, RenderService::class.java).setAction(what)) }
 
+        private fun time(s: Int) = if (s < 60) "$s seconds" else "${s / 60} min ${s % 60} s"
         fun words(s: RenderStatus) = when (s.step) {
-            RenderStatus.Step.DRAWING -> "Rendering, ${100 * s.done / s.total}%" + (s.left?.let { if (it < 60) ", about $it seconds left" else ", about ${(it + 30) / 60} min left" } ?: "")
+            RenderStatus.Step.DRAWING -> "Rendering${if (s.heavy) " in Heavy mode" else ""}, ${100 * s.done / s.total}%" + (s.left?.let { if (it < 60) ", about $it seconds left" else ", about ${(it + 30) / 60} min left" } ?: "")
             RenderStatus.Step.PAUSED -> "Paused at ${100 * s.done / s.total}%"
             RenderStatus.Step.FINISHING -> "Saving to your gallery"
-            RenderStatus.Step.DONE -> "Saved to your gallery, in Movies/Bloodshot Studio"
+            RenderStatus.Step.DONE -> "Saved to your gallery, in Movies/Bloodshot Studio. It took ${time(s.took)}"
             RenderStatus.Step.FAILED -> s.why ?: "The render failed"
             RenderStatus.Step.CANCELLED -> "Cancelled"
         }

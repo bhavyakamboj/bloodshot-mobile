@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -44,6 +46,7 @@ import studio.bloodshot.ai.handoff.Reply
 import studio.bloodshot.core.document.*
 import studio.bloodshot.core.storage.Film
 import studio.bloodshot.core.storage.ProjectEntry
+import studio.bloodshot.export.Backups
 import studio.bloodshot.export.Exporter
 import studio.bloodshot.export.RenderService
 import studio.bloodshot.export.RenderStatus
@@ -74,6 +77,7 @@ fun FilmsScreen(studio: Studio, open: (String) -> Unit) {
             if (all != null && all.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Text("No films yet. Make one to try the editor and the renderer on this device.", Modifier.padding(vertical = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (all != null && all.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { RestoreFilms(studio) }
             items(all.orEmpty(), key = { it.id }) { f ->
                 Card({ open(f.id) }, Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp)) {
@@ -86,6 +90,32 @@ fun FilmsScreen(studio: Studio, open: (String) -> Unit) {
         }
     }
     if (asking) NewFilm(studio, { asking = false }) { asking = false; open(it) }
+}
+
+/** After a new install, Android asks which folder to read; it opens at the right one. */
+@Composable
+private fun RestoreFilms(studio: Studio) {
+    val scope = rememberCoroutineScope()
+    var said by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        if (folder != null) { busy = true; scope.launch { said = withContext(Dispatchers.IO) { runCatching { studio.backups.restore(folder) }.getOrElse { "The films couldn't be read: ${it.message}" } }; busy = false } }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Had films here before? Choose the folder ${Backups.FOLDER} to bring them back.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton({ pick.launch(Backups.START) }, enabled = !busy) { Text(if (busy) "Restoring" else "Restore films") }
+        said?.let { Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
+    }
+}
+
+@Composable
+private fun HeavyMode(studio: Studio) {
+    val on by studio.heavy.collectAsState()
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch) { studio.setHeavy(it) }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text("Heavy mode"); Text("Renders as fast as this phone can. It gets hot, uses more battery and keeps the screen on. Applies to the next video.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(on, null)
+    }
 }
 
 @Composable
@@ -238,6 +268,9 @@ private fun VideoControls(film: String, head: String, length: Int) {
     val ctx = LocalContext.current
     val all by RenderService.state.collectAsState(); val s = all
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { RenderService.start(ctx, film) } // works without it, only silently
+    // The phone slows its graphics down with the screen off.
+    val view = LocalView.current; val awake = s?.running == true && s.heavy && s.step != RenderStatus.Step.PAUSED
+    DisposableEffect(awake) { view.keepScreenOn = awake; onDispose { view.keepScreenOn = false } }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (s != null && s.film == film) {
             Text(RenderService.words(s) + if (s.step == RenderStatus.Step.DONE && s.revision != head) ". The film has changed since." else "", Modifier.semantics { if (!s.running) liveRegion = LiveRegionMode.Polite },
@@ -268,8 +301,10 @@ fun SettingsScreen(studio: Studio) {
     val engine by produceState("Checking…") { value = withContext(Dispatchers.IO) { studio.engine.guide(null).let { if (it.ok) "Working" else "Not working: ${it.message}" } } }
     Scaffold(topBar = { TopAppBar({ Text("Settings") }) }, contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            HeavyMode(studio)
+            Column { Text("Your films", style = MaterialTheme.typography.titleSmall); RestoreFilms(studio) }
             for ((k, v) in listOf("Version" to BuildConfig.VERSION_NAME, "Device" to "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}", "Film engine" to engine,
-                "Privacy" to "This version has no access to the internet. Films stay on this device and aren't backed up. When you send a film to an assistant app, that app gets what you confirm.")) Column {
+                "Privacy" to "This version has no access to the internet. Films stay on this device, with a copy of each in ${Backups.FOLDER}, where apps that you let read all files can see it. When you send a film to an assistant app, that app gets what you confirm.")) Column {
                 Text(k, style = MaterialTheme.typography.titleSmall); Text(v, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

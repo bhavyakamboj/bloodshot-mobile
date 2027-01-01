@@ -78,4 +78,26 @@ class ProjectStoreTest {
         s.delete(f.project.id)
         assertEquals(emptyList(), i.all()); assertFalse(f.dir.exists())
     }
+
+    @Test fun `a backup brings back the film with its history`() {
+        val f = tmp.film(); f.edit(f.log.head.id, "r1", "user", "Red", RED).done(); f.snapshot()
+        File(f.dir, "media/a.txt").writeText("mine"); File(f.dir, "renders/x.mp4").writeText("big")
+        val zip = java.io.ByteArrayOutputStream().also { FilmBackup.write(f, "[1]", it) }.toByteArray()
+        assertNull(FilmBackup.read(zip.inputStream(), f.dir.parentFile)) // it's still here
+
+        val root = tmp.newFolder("new phone"); val r = FilmBackup.read(zip.inputStream(), root)!!
+        assertEquals(f.project.id to "[1]", r.id to r.sent)
+        val store = ProjectStore(root, engine, MemoryIndex()); assertEquals(emptyMap(), store.rebuild())
+        val g = store.open(r.id); assertEquals(f.project, g.project); assertEquals(f.log.revisions, g.log.revisions); assertEquals(f.log.document, g.log.document)
+        assertEquals("mine", File(g.dir, "media/a.txt").readText()); assertEquals(emptyList(), File(g.dir, "renders").list()!!.toList())
+        g.undo(g.log.head.id, "u1", "user").done()
+    }
+
+    @Test fun `a file that isn't a good backup leaves nothing behind`() {
+        fun zip(vararg f: Pair<String, String>) = java.io.ByteArrayOutputStream().also { o -> java.util.zip.ZipOutputStream(o).use { z -> for ((n, t) in f) { z.putNextEntry(java.util.zip.ZipEntry(n)); z.write(t.toByteArray()); z.closeEntry() } } }.toByteArray().inputStream()
+        val root = tmp.newFolder("films"); val mark = "bloodshot-film.txt" to "1 ${Ids.new()}"
+        for (bad in listOf("hello".byteInputStream(), zip("a" to "b"), zip(mark), zip(mark, "film/studio.json" to "{}", "film/../../evil" to "x"), zip("bloodshot-film.txt" to "1 ../up")))
+            assertFailsWith<Exception> { FilmBackup.read(bad, root) }
+        assertEquals(emptyList(), root.list()!!.toList()); assertFalse(File(root.parentFile, "evil").exists())
+    }
 }

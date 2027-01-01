@@ -81,10 +81,21 @@ class DeviceTest {
         val longer = kotlinx.serialization.json.Json.parseToJsonElement("""[{"op":"set","id":"backdrop-1","fields":{"duration":$n}},{"op":"set","id":"title-1","fields":{"duration":$n}}]""")
         f.edit(f.log.head.id, "longer", "user", "Longer", longer as kotlinx.serialization.json.JsonArray)
         val rev = f.log.head.id; f.snapshot(rev); val seen = ArrayList<Int>()
-        val video = FilmRenderer(s.home, s.renderWorker).render(f.dir, rev, n) { done, _ -> seen += done }
+        val pieces = MotionBlur.pieces(f.log.document, n, 48); assertEquals(6, pieces.size)
+        val video = FilmRenderer(app, s.home, s.renderWorkers).render(f.dir, rev, pieces, { rev }) { done, _ -> seen += done }
         assertTrue(video.length() > 0); assertEquals(n, seen.last()); assertEquals(seen.sorted(), seen)
         assertEquals(setOf(video.name, "pieces.txt"), video.parentFile!!.list()!!.toSet())
-        s.renderWorker.trim(); s.films.delete(f.project.id)
+        s.renderWorkers.forEach { it.trim() }; s.films.delete(f.project.id)
+    }
+
+    @Test fun everyFilmHasACopyOutsideTheApp() {
+        val f = s.create("Copied", Canvas(1080, 1080)); s.backups.sync()
+        fun uri() = app.getSharedPreferences("backups", 0).getString(f.project.id, null)?.substringAfter(' ')?.let(android.net.Uri::parse)
+        val u = uri()!!; val bytes = app.contentResolver.openInputStream(u)!!.use { it.readBytes() }
+        val to = File(app.cacheDir, "restore-test").apply { deleteRecursively(); mkdirs() }
+        assertEquals(f.project.id, studio.bloodshot.core.storage.FilmBackup.read(bytes.inputStream(), to)!!.id); to.deleteRecursively()
+        s.films.delete(f.project.id); s.backups.sync(); assertNull(uri())
+        assertTrue(runCatching { app.contentResolver.openInputStream(u)!!.close() }.isFailure)
     }
 
     private companion object { const val FRAMES = 2400 }

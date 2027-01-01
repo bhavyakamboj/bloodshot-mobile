@@ -12,7 +12,7 @@
         <package android:name="com.google.android.apps.bard" />
     </queries>
     <application android:name=".StudioApp" android:label="Bloodshot Studio" android:icon="@mipmap/ic_launcher"
-        android:allowBackup="false" android:dataExtractionRules="@xml/no_backup" android:theme="@style/Studio">
+        android:allowBackup="false" android:hasFragileUserData="true" android:dataExtractionRules="@xml/no_backup" android:theme="@style/Studio">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density">
             <intent-filter>
