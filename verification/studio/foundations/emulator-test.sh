@@ -48,7 +48,7 @@ reply 'Here: {"summary":"Add wind","ops":[{"op":"sound","id":"air","sound":{"typ
 tap "Apply" || return 1; see "By an assistant" 30 || return 1; tap "Play sound" || return 1; see "Stop sound" 30; shot 21-playing
 tap "Make video" || return 1; see "Rendering" 60; shot 9-rendering; see "Saved to your gallery" 600 || return 1; shot 10-saved
 [ "$(adb shell "ls '/sdcard/Movies/Bloodshot Studio'" | grep -c 'Night train')" = 1 ] && good "video in the gallery" || bad "video in the gallery"
-adb pull "/sdcard/Movies/Bloodshot Studio" "$OUT/video" >/dev/null; for v in "$OUT"/video/*.mp4; do ffmpeg -hide_banner -i "$v" -af volumedetect -f null - 2>&1 | grep -E "Duration|Stream.*(Video|Audio)|mean_volume" | tee "$OUT/video.txt"; done
+adb pull "/sdcard/Movies/Bloodshot Studio" "$OUT/video" >/dev/null; for v in "$OUT"/video/*.m*; do ffmpeg -hide_banner -i "$v" -af volumedetect -f null - 2>&1 | grep -E "Duration|Stream.*(Video|Audio)|mean_volume" | tee "$OUT/video.txt"; done
 grep -q mean_volume "$OUT/video.txt" && good "the video has sound" || bad "the video has sound"
 copies() { adb shell "ls '/sdcard/Download/Bloodshot Studio'" 2>/dev/null | grep -c 'Night train'; }
 sleep 6; [ "$(copies)" = 1 ] && good "copy of the film in Download" || bad "copy of the film in Download"
