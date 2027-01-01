@@ -9,7 +9,7 @@ Sent with Android's share sheet to the chosen app; copy-and-save fallback if it 
 1. **Text**: role and task; the director's prompt; a compact film summary with `base` and `packetId`; allowed operations with examples; asset handles and roles; the reply format.
 2. **Up to 5 images**: contact sheet first, then chosen references. Never an asset marked `never`.
 
-Target size: under 12,000 characters. A longer guide goes as an attached text file where the app accepts one. Actual limits per app come from spike S5.
+Target size: under 20,000 characters, of which the guide is most. A longer guide goes as an attached text file where the app accepts one. Actual limits per app come from spike S5.
 
 ## Back: assistant app → studio
 
