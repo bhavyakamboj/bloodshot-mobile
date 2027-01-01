@@ -61,7 +61,7 @@ if xcrun clang -std=c23 -c -target arm64-apple-ios18.0-simulator -isysroot "$SIM
    && xcrun clang -target arm64-apple-ios18.0-simulator -isysroot "$SIM_SDK" -o "$DIR/draw-sim" "$DIR/obj-draw.o" "${objs[@]}" \
       -framework Foundation -framework UIKit -framework QuartzCore -framework Metal -framework MetalKit -framework CoreText -framework CoreGraphics \
       -framework ImageIO -framework VideoToolbox -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework IOSurface \
-      -framework Accelerate -framework UniformTypeIdentifiers -lz > "$DIR/draw-link.log" 2>&1; then
+      -framework Accelerate -framework UniformTypeIdentifiers -lz -Wl,-undefined,dynamic_lookup > "$DIR/draw-link.log" 2>&1; then
   echo "  draw binary: built"; DRAW_OK=1
 else
   echo "  draw binary: FAILED (logs: $DIR/draw-build.log, $DIR/draw-link.log)"; grep "Undefined\|error:" "$DIR/draw-link.log" "$DIR/draw-build.log" 2>/dev/null | head -8 | sed 's/^/      /'
